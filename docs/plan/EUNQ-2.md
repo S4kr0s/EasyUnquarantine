@@ -35,6 +35,8 @@ The model is EasyMove (EMOV-2, merged): the same release build, scripts, workflo
   - publish-release.sh is handed exactly `build/release/EasyUnquarantine-1.0.0.zip` and `build/release/appcast.xml` (stubbed `gh` records its arguments), refuses a missing asset, an unstapled app, a commit that isn't the tag's, and a build number not above the latest release
   - `--release --require-notarization` without notary credentials fails before packaging; plain `--release` without them stops after signing, prints `notarized: no`, and leaves no zip and no appcast in build/release, run with a stale appcast.xml and zip already there (they are removed at the start)
   - the appcast names exactly `EasyUnquarantine-1.0.0.zip`, carries `sparkle:shortVersionString` 1.0.0 and `sparkle:version` = the build number, its length matches the zip, and its `edSignature` verifies against that zip with the public key (`verify-ed25519.swift`); publish-release.sh rejects an appcast whose enclosure or signature belongs to a different zip
+  - first release: the stubbed `gh` reports no release at all; publish-release.sh proceeds and uploads both assets
+  - the EasyKit preflight step is a script (`scripts/check-dependencies.sh`) tested with a stubbed `git ls-remote` that succeeds (passes) and fails (exits non-zero with the "EasyKit must be public" message); the workflow test asserts the release job `needs: preflight`, so a failed check keeps it from running
   - release-check.sh rejects a tag that differs from VERSION (`v1.0.1` against 1.0.0) and a missing CHANGELOG section; a workflow test parses release.yml and asserts the preflight job runs release-check.sh, the release job `needs: preflight`, every `secrets.*` is used only in the job with `environment: release`, `on.push.tags == ["v*"]` and `fetch-depth: 0`
 
   BuildScriptTests.sh gains checks that the VERSION and commit-count stamping work, and keeps (re-run after the build.sh changes) its existing `--install` cases: replacing an existing target, and refusing when the target was replaced between the checks (the inode checks).
@@ -50,7 +52,7 @@ The model is EasyMove (EMOV-2, merged): the same release build, scripts, workflo
 - [ ] `ci.yml`: swift build, swift test, both script tests. It is skipped while the repo is private.
 - [ ] `dependabot.yml` for Swift packages and Actions.
 - [ ] Issue templates: the bug report asks for macOS version, app version and Mac model.
-- [ ] `FUNDING.yml` with TODO handles.
+- [ ] No `FUNDING.yml` yet: Philipp's decision inbox-3063 keeps it out until he sends the Sponsors/Ko-fi handles (a file with placeholder handles would show a broken Sponsor button). The PR lists it as waiting on the handles.
 
 ## Repo files
 - [ ] LICENSE (GPL-3.0 text) and THIRD_PARTY_NOTICES.md (Sparkle's MIT license and the notices it bundles, plus EasyKit).
@@ -66,14 +68,14 @@ The model is EasyMove (EMOV-2, merged): the same release build, scripts, workflo
 ## Verify
 - [ ] verify 1: `swift build` with zero warnings, `swift test` (all green, now including the defaults cleanup), `Tests/BuildScriptTests.sh` and `Tests/ReleaseScriptTests.sh` green, and `REAL_BUILD=1 Tests/BuildScriptTests.sh` green.
 - [ ] verify 2: e2e, hardened runtime. `./build.sh --install` (hardened runtime, embedded Sparkle), then:
-  - The admin prompt appears for a root-owned quarantined item. I don't type the password: Philipp, or a cancel shows the failure report.
+  - The admin prompt appears for a root-owned quarantined item. I never type the password: I cancel once and check the failure report, then ask Philipp (`tix ask`, with a default to defer this one check) to authorize one run on a root-owned quarantined temp item, and check with `xattr -p com.apple.quarantine` that the attribute is gone. The PR records the result, or that it waits for Philipp.
   - The notification after a drop appears.
   - Settings installs and removes the Quick Action, and Finder lists it.
   - The Quick Action runs from Finder on a quarantined temp file.
   - `codesign -dv` shows `flags=0x10000(runtime)`, and Sparkle sits under Contents/Frameworks, signed.
 
   The PR lists each check.
-- [ ] verify 2b: e2e, updates. On a dev build stamped with a local feed (`SPARKLE_FEED_URL=http://127.0.0.1:<port>/appcast.xml ALLOW_LOCAL_FEED=1 SPARKLE_PUBLIC_KEY=<test key>`), the menu item and the Settings button each start a check (the local server logs the appcast request); without feed and key both are disabled; turning the automatic-check toggle off, quitting and relaunching shows it still off (`defaults read de.sakros.EasyUnquarantine SUEnableAutomaticChecks` = 0); with fresh preferences (`defaults delete de.sakros.EasyUnquarantine` for the SU* keys, so Sparkle would ask), a Finder drop on a configured build makes no appcast request and shows no Sparkle prompt; then reopening the app (Dock click while the droplet still runs, and a fresh launch after it quit) gives working update controls (menu item and Settings button each reach the local server).
+- [ ] verify 2b: e2e, updates. On a dev build stamped with a local feed (`SPARKLE_FEED_URL=http://127.0.0.1:<port>/appcast.xml ALLOW_LOCAL_FEED=1 SPARKLE_PUBLIC_KEY=<test key>`), the menu item and the Settings button each start a check (the local server logs the appcast request); without feed and key both are disabled; turning the automatic-check toggle off, quitting and relaunching shows it still off (`defaults read de.sakros.EasyUnquarantine SUEnableAutomaticChecks` = 0); with fresh Sparkle preferences (export the domain to a backup plist, `defaults delete de.sakros.EasyUnquarantine <key>` for each SU* key only, and `defaults import` the backup afterwards, so other settings stay untouched), a Finder drop on a configured build makes no appcast request and shows no Sparkle prompt; then reopening the app (Dock click while the droplet still runs, and a fresh launch after it quit) gives working update controls (menu item and Settings button each reach the local server).
 - [ ] verify 3: e2e, locales. Launch with `-AppleLanguages "(de)"`, `"(en)"`, `"(fr)"` and `"(ja)"`. Screenshot the main window, the app/File/Window menus, Settings (including Updates), About and its Acknowledgements, the first-run warning, the drop result notification and report window, and the admin-retry failure message. German shows everywhere. fr and ja fall back to English with no raw keys. Ending `LocalizationTests` green.
 - [ ] verify 4: a release dry run without secrets. `./build.sh --release` with no identity fails clearly. With a stub identity (the test hooks), the full pipeline order is exercised in ReleaseScriptTests. Real signing, notarization and the Sparkle key are Philipp's secrets and are not run.
 - [ ] verify 4b: final state. Repeat the bundle inventory: no copy under an old name remains, /Applications/EasyUnquarantine.app is the tested build (left in place, recorded in the PR) and launches, its Quick Action works.
