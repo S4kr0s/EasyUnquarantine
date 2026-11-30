@@ -11,6 +11,8 @@ public struct QuickAction {
     public let servicesFolder: URL
     /// Refreshes the Services menu after a change (`pbs -flush`).
     public var refresh: () -> Void = QuickAction.flushServices
+    /// Puts a replaced or removed workflow aside (the Trash), so nothing the user made is lost for good.
+    public var discard: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
 
     public init(template: URL, servicesFolder: URL = QuickAction.userServicesFolder) {
         self.template = template
@@ -33,17 +35,28 @@ public struct QuickAction {
         return .other
     }
 
+    /// Installs the template. A workflow already there (an older one, or someone else's) goes to the Trash, and
+    /// only once the new copy is complete: a failed copy leaves it as it was.
     public func install() throws {
         let fm = FileManager.default
         try fm.createDirectory(at: servicesFolder, withIntermediateDirectories: true)
-        if fm.fileExists(atPath: installedURL.path) { try fm.removeItem(at: installedURL) }
-        try fm.copyItem(at: template, to: installedURL)
+        // A hidden name in the same folder: not picked up as a Quick Action, and moved into place without copying.
+        let staged = servicesFolder.appendingPathComponent(".\(Self.workflowName)-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fm.copyItem(at: template, to: staged)
+            if fm.fileExists(atPath: installedURL.path) { try discard(installedURL) }
+            try fm.moveItem(at: staged, to: installedURL)
+        } catch {
+            try? fm.removeItem(at: staged)
+            throw error
+        }
         refresh()
     }
 
+    /// Moves the installed workflow to the Trash.
     public func remove() throws {
         guard FileManager.default.fileExists(atPath: installedURL.path) else { return }
-        try FileManager.default.removeItem(at: installedURL)
+        try discard(installedURL)
         refresh()
     }
 

@@ -5,7 +5,8 @@
 #   ./build.sh --install   the same, then installs and launches /Applications/EasyUnquarantine.app
 #
 # Test hooks: CODESIGN_IDENTITIES (replaces `security find-identity` output), EASYUNQUARANTINE_PREBUILT_BINARY
-# (skips `swift build`), BUILD_NUMBER (CFBundleVersion instead of the commit count), CODESIGN (replaces codesign).
+# (skips `swift build`), BUILD_NUMBER (CFBundleVersion instead of the commit count), CODESIGN (replaces codesign),
+# INSTALL_DIR (instead of /Applications), PKILL and OPEN (replace pkill and open for --install).
 set -euo pipefail
 cd "${0:A:h}"
 
@@ -65,9 +66,15 @@ cp Info.plist "$PLIST"
 echo "Built $APP $VERSION ($BUILD), signed with: ${IDENTITY:-ad-hoc}"
 
 if (( INSTALL )); then
-    pkill -x EasyUnquarantine || true
-    rm -rf /Applications/EasyUnquarantine.app
-    cp -R "$APP" /Applications/
-    open /Applications/EasyUnquarantine.app
-    echo "Installed and launched /Applications/EasyUnquarantine.app"
+    DEST=${INSTALL_DIR:-/Applications}
+    TARGET=$DEST/EasyUnquarantine.app
+    # Copy next to the old app first, so a failed copy leaves the installed app as it was.
+    STAGED=$DEST/.EasyUnquarantine.app.installing
+    rm -rf "$STAGED"
+    ditto "$APP" "$STAGED" || { rm -rf "$STAGED"; die "couldn't copy the app into $DEST; the installed app is unchanged"; }
+    ${=PKILL:-pkill} -x EasyUnquarantine || true
+    rm -rf "$TARGET"
+    mv "$STAGED" "$TARGET"
+    ${=OPEN:-open} "$TARGET"
+    echo "Installed and launched $TARGET"
 fi

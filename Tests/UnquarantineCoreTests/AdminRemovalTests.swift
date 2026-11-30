@@ -21,9 +21,9 @@ final class AdminRemovalTests: FixtureTestCase {
         return admin
     }
 
-    private func run(_ items: [URL], admin: AdminRemoval? = nil,
+    private func run(_ items: [URL], identities: [String?]? = nil, admin: AdminRemoval? = nil,
                      before: (String) -> Void = { _ in }) -> [ItemOutcome] {
-        (admin ?? unprivileged).run(items) { source in
+        (admin ?? unprivileged).run(items, identities: identities ?? items.map(AdminRemoval.identity)) { source in
             before(source)
             return NSAppleScriptRunner.run(source)
         }
@@ -105,7 +105,7 @@ final class AdminRemovalTests: FixtureTestCase {
         let output = try NSAppleScriptRunner.run(source).get()
         XCTAssertEqual(AdminRemoval.lines(output), ["reject", "end"])
         XCTAssertTrue(isQuarantined(target))
-        XCTAssertEqual(unprivileged.run([target]) { _ in .success("reject\rend") }, [.failed(0)])
+        XCTAssertEqual(unprivileged.run([target], identities: [AdminRemoval.identity(of: target)]) { _ in .success("reject\rend") }, [.failed(0)])
     }
 
     // 7. A thousand long paths in one call: the batch never goes into the command line.
@@ -127,13 +127,14 @@ final class AdminRemovalTests: FixtureTestCase {
         XCTAssertEqual(AdminRemoval.lines("ok\rfail\rend"), ["ok", "fail", "end"])
         XCTAssertEqual(AdminRemoval.lines("ok\nend\n"), ["ok", "end"])
         let admin = unprivileged
-        XCTAssertEqual(admin.run([a, b]) { _ in .success("ok\rfail\rend") }, [.removed, .failed(0)])
-        XCTAssertEqual(admin.run([a, b]) { _ in .success("ok\rok") }, [.failed(0), .failed(0)], "no end")
-        XCTAssertEqual(admin.run([a, b]) { _ in .success("ok\rend") }, [.failed(0), .failed(0)], "a line missing")
-        XCTAssertEqual(admin.run([a, b]) { _ in .success("ok\rmaybe\rend") }, [.failed(0), .failed(0)])
-        XCTAssertEqual(admin.run([a, b]) { _ in .failure(.cancelled) }, [.cancelled, .cancelled])
-        XCTAssertEqual(admin.run([a, b]) { _ in .failure(.failed(code: 1, message: "boom")) }, [.failed(0), .failed(0)])
-        XCTAssertEqual(admin.run([]) { _ in XCTFail("not run"); return .success("") }, [])
+        let ids = [a, b].map(AdminRemoval.identity)
+        XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("ok\rfail\rend") }, [.removed, .failed(0)])
+        XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("ok\rok") }, [.failed(0), .failed(0)], "no end")
+        XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("ok\rend") }, [.failed(0), .failed(0)], "a line missing")
+        XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("ok\rmaybe\rend") }, [.failed(0), .failed(0)])
+        XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .failure(.cancelled) }, [.cancelled, .cancelled])
+        XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .failure(.failed(code: 1, message: "boom")) }, [.failed(0), .failed(0)])
+        XCTAssertEqual(admin.run([], identities: []) { _ in XCTFail("not run"); return .success("") }, [])
     }
 
     // 7a. The script only acts on the objects the user chose: a swapped folder or item is refused.
@@ -158,6 +159,18 @@ final class AdminRemovalTests: FixtureTestCase {
         }
         XCTAssertEqual(outcomes2, [.failed(0)])
         XCTAssertTrue(isQuarantined(y))
+    }
+
+    // 7. The identity is the one taken when the item was chosen: an item replaced before the retry starts
+    // (after the first pass) is rejected too.
+    func testItemReplacedBeforeRetryIsRejected() throws {
+        let z = try file("z")
+        let chosen = AdminRemoval.identity(of: z)
+        try FileManager.default.removeItem(at: z)
+        try file("z")
+        XCTAssertEqual(run([z], identities: [chosen]), [.failed(0)])
+        XCTAssertTrue(isQuarantined(z), "the replacement keeps its quarantine")
+        XCTAssertEqual(run([z], identities: [nil]), [.failed(ENOENT)], "an item gone when chosen is not retried")
     }
 
     // 7a. A verification walk that fails counts, even when it prints nothing.

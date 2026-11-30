@@ -44,6 +44,8 @@ import UnquarantineCore
         model.activity = .working
         defer { model.activity = nil }
 
+        // Which object each path names now, when it was chosen: the admin retry changes only that object.
+        let identities = urls.map(AdminRemoval.identity)
         var outcomes = await Task.detached(priority: .userInitiated) { urls.map(QuarantineRemover.remove) }.value
         let retry = outcomes.indices.filter { outcomes[$0] == .needsAdmin }
         if !retry.isEmpty {
@@ -52,7 +54,8 @@ import UnquarantineCore
             try? await Task.sleep(for: .milliseconds(50))
             NSApp.activate()
             let admin = AdminRemoval(prompt: String(localized: "EasyUnquarantine wants to remove quarantine from items you don't have permission to change."))
-            let retried = admin.run(retry.map { urls[$0] }, runner: NSAppleScriptRunner.run)
+            let retried = admin.run(retry.map { urls[$0] }, identities: retry.map { identities[$0] },
+                                    runner: NSAppleScriptRunner.run)
             for (index, outcome) in zip(retry, retried) { outcomes[index] = outcome }
         }
         let results = zip(urls, outcomes).map { ItemResult(url: $0, outcome: $1) }

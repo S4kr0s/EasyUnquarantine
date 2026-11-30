@@ -1,6 +1,7 @@
 /* EasyUnquarantine UI text. The English text is the key. */
 
 "%@ and %d more" = "%1$@ and %2$d more";
+"%d items weren't quarantined" = "%d items weren't quarantined";
 "Add Remove Quarantine to Finder?" = "Add Remove Quarantine to Finder?";
 "Another workflow with this name is installed" = "Another workflow with this name is installed";
 "Cancel" = "Cancel";
@@ -34,12 +35,12 @@
 "Not installed" = "Not installed";
 "Not Now" = "Not Now";
 "Not quarantined" = "Not quarantined";
-"Nothing was changed" = "Nothing was changed";
 "OK" = "OK";
 "Old version installed" = "Old version installed";
 "Only remove quarantine from apps you trust" = "Only remove quarantine from apps you trust";
 "Quit EasyUnquarantine" = "Quit EasyUnquarantine";
 "Recent" = "Recent";
+"Removal cancelled" = "Removal cancelled";
 "Remove" = "Remove";
 "Remove Quarantine" = "Remove Quarantine";
 "Removed" = "Removed";
@@ -56,5 +57,6 @@
 "Show Window" = "Show Window";
 "They open without Gatekeeper's \"downloaded from the internet\" check." = "They open without Gatekeeper's \"downloaded from the internet\" check.";
 "Waiting for administrator…" = "Waiting for administrator…";
+"Wasn't quarantined" = "Wasn't quarantined";
 "Window" = "Window";
 "Working…" = "Working…";

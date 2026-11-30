@@ -67,6 +67,20 @@ check "rejects a build number that is not a whole number" '[[ $STATUS != 0 && $O
 run BUILD_NUMBER=1 CODESIGN_IDENTITIES="" -- --release
 check "rejects unknown options" '[[ $STATUS != 0 && $OUT == *"unknown option"* ]]'
 
+# --install, into a temp folder: replaces the old app; a failed copy leaves the old app in place.
+DEST="$ROOT/Applications dir"
+mkdir -p "$DEST/EasyUnquarantine.app/Contents"
+print old > "$DEST/EasyUnquarantine.app/Contents/marker"
+run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN="print -r -- opened" -- --install
+check "--install replaces the app" '[[ $STATUS == 0 && ! -e $DEST/EasyUnquarantine.app/Contents/marker && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine ]]'
+check "--install opens the installed app" '[[ $OUT == *"opened $DEST/EasyUnquarantine.app"* ]]'
+check "--install leaves no staging copy" '[[ $(ls -A "$DEST") == EasyUnquarantine.app ]]'
+print old > "$DEST/EasyUnquarantine.app/Contents/marker"
+chmod a-w "$DEST"
+run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=false OPEN=false -- --install
+chmod u+w "$DEST"
+check "a failed copy keeps the installed app" '[[ $STATUS != 0 && $OUT == *"unchanged"* && -e $DEST/EasyUnquarantine.app/Contents/marker ]]'
+
 # Optional: the real build in this checkout is an arm64 binary.
 if [[ ${REAL_BUILD:-0} == 1 ]]; then
     (cd "$REPO" && ./build.sh > "$ROOT/real.log" 2>&1); REAL=$?

@@ -14,6 +14,7 @@ class FixtureTestCase: XCTestCase {
         guard let real = realpath(base.path, nil) else { throw POSIXError(.ENOENT) }
         defer { free(real) }
         root = URL(fileURLWithPath: String(cString: real), isDirectory: true)
+        try? FileManager.default.removeItem(at: Self.pwnedMarker)
     }
 
     override func tearDownWithError() throws {
@@ -63,11 +64,14 @@ class FixtureTestCase: XCTestCase {
 
     func chmod(_ url: URL, _ mode: mode_t) { XCTAssertEqual(Darwin.chmod(url.path, mode), 0) }
 
-    var pwned: Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent("pwned").path) }
+    /// Where the injection names below would leave their marker if a shell ever ran them. A shell's working
+    /// folder is "/" under `do shell script`, so the names `cd` to the home folder first (a name can't hold "/").
+    static let pwnedMarker = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".eunq-pwned")
+    var pwned: Bool { FileManager.default.fileExists(atPath: Self.pwnedMarker.path) }
 
     /// Every file name test 1 covers: shell metacharacters, newline, leading dash, non-ASCII, NFC and NFD.
     static let awkwardNames: [String] = [
-        "with space", "it's", "say \"hi\"", "$(touch pwned)", "`touch pwned`", "a; touch pwned", "back\\slash",
+        "with space", "it's", "say \"hi\"", "$(cd; touch .eunq-pwned)", "`cd; touch .eunq-pwned`", "a; cd; touch .eunq-pwned", "back\\slash",
         "new\nline", "-rf", "--", "Grüße", "日本語", "🍏 apple", "caf\u{E9}", "cafe\u{301}", "*", "?", "a'b\"c$d`e",
         "%@ %d %n",
     ]

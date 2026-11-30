@@ -108,13 +108,16 @@ public struct AdminRemoval {
     }
 
     /// Runs the retry for `items` (all of them should be `.needsAdmin`), one outcome per item, in order.
-    public func run(_ items: [URL], runner: Runner) -> [ItemOutcome] {
+    /// `identities` are the items' `identity(of:)` taken when they were chosen, before anything was changed,
+    /// so an item replaced since then is rejected rather than changed.
+    public func run(_ items: [URL], identities: [String?], runner: Runner) -> [ItemOutcome] {
+        precondition(items.count == identities.count)
         guard !items.isEmpty else { return [] }
         var pairs: [(path: String, identity: String)] = []
         var slots: [Int?] = []
         var outcomes = [ItemOutcome](repeating: .failed(ENOENT), count: items.count)
-        for url in items {
-            if let identity = Self.identity(of: url) {
+        for (url, identity) in zip(items, identities) {
+            if let identity {
                 slots.append(pairs.count)
                 pairs.append((url.path, identity))
             } else {

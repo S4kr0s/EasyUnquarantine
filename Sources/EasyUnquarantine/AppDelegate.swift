@@ -90,7 +90,8 @@ import UnquarantineCore
         let offer = QuickActionOffer()
         if offer.shouldOffer {
             offer.recordOffered()
-            if quickAction.state != .installed {
+            // Someone else's workflow with this name is only ever replaced from Settings, which says so.
+            if quickAction.state == .notInstalled {
                 let alert = NSAlert()
                 alert.messageText = String(localized: "Add Remove Quarantine to Finder?")
                 alert.informativeText = String(localized: "Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu. You can change this in Settings.")

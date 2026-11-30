@@ -34,7 +34,9 @@ public struct ResultSummary: Equatable, Sendable {
     public static let nameLimit = 3
 
     public init(_ results: [ItemResult], strings: Strings = .app) {
-        let done = results.filter { $0.outcome.succeeded }.map(\.name)
+        // Items that had no quarantine are fine but weren't changed: they are counted only when nothing else was.
+        let removed = results.filter { $0.outcome == .removed }.map(\.name)
+        let clean = results.filter { $0.outcome == .notQuarantined }.map(\.name)
         let cancelled = results.contains { $0.outcome == .cancelled }
         let failed = results.filter { !$0.outcome.succeeded }.map(\.name)
         failures = failed
@@ -45,15 +47,19 @@ public struct ResultSummary: Equatable, Sendable {
             return more > 0 ? strings.format("%@ and %d more", shown, more) : shown
         }
 
-        if failed.isEmpty {
-            title = done.count == 1 ? strings("Removed from quarantine") : strings.format("Removed %d items from quarantine", done.count)
-            body = list(done)
-        } else if done.isEmpty {
-            title = cancelled ? strings("Nothing was changed") : strings("Couldn't remove quarantine")
+        if failed.isEmpty && removed.isEmpty {
+            title = clean.count == 1 ? strings("Wasn't quarantined") : strings.format("%d items weren't quarantined", clean.count)
+            body = list(clean)
+        } else if failed.isEmpty {
+            title = removed.count == 1 ? strings("Removed from quarantine") : strings.format("Removed %d items from quarantine", removed.count)
+            body = list(removed)
+        } else if removed.isEmpty {
+            // A cancelled admin prompt may follow a first pass that already cleared part of a folder.
+            title = cancelled ? strings("Removal cancelled") : strings("Couldn't remove quarantine")
             body = strings.format("Failed: %@", list(failed))
         } else {
-            title = strings.format("Removed %d of %d items from quarantine", done.count, results.count)
-            body = strings.format("Removed: %@", list(done)) + "\n" + strings.format("Failed: %@", list(failed))
+            title = strings.format("Removed %d of %d items from quarantine", removed.count, results.count)
+            body = strings.format("Removed: %@", list(removed)) + "\n" + strings.format("Failed: %@", list(failed))
         }
     }
 }

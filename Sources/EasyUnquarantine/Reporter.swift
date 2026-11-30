@@ -66,11 +66,8 @@ import UserNotifications
     /// Asks once; an unanswered request stops waiting after a while and the alert reports instead.
     private func requestAuthorization() async {
         let center = center
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { _ = try? await center.requestAuthorization(options: [.alert]) }
-            group.addTask { try? await Task.sleep(for: Self.authorizationTimeout) }
-            await group.next()
-            group.cancelAll()
+        _ = await Waiting.finished(within: Self.authorizationTimeout) {
+            _ = try? await center.requestAuthorization(options: [.alert])
         }
     }
 

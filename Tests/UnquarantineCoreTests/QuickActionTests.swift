@@ -23,10 +23,24 @@ final class QuickActionTests: FixtureTestCase {
         try super.tearDownWithError()
     }
 
+    private var trash: URL { root.appendingPathComponent("Trash") }
+
     private var quickAction: QuickAction {
         var action = QuickAction(template: template, servicesFolder: services)
         action.refresh = { [unowned self] in flushes += 1 }
+        action.discard = { [unowned self] url in
+            try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(UUID().uuidString))
+        }
         return action
+    }
+
+    private var trashed: [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil)) ?? []
+    }
+
+    private var servicesContents: [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: services.path)) ?? []
     }
 
     func testTemplateOnlyOpensTheApp() {
@@ -44,7 +58,33 @@ final class QuickActionTests: FixtureTestCase {
         try quickAction.remove()
         XCTAssertEqual(quickAction.state, .notInstalled)
         XCTAssertFalse(FileManager.default.fileExists(atPath: quickAction.installedURL.path))
+        XCTAssertEqual(trashed.count, 1, "removed into the Trash")
         XCTAssertEqual(flushes, 2, "the Services menu is refreshed after each change")
+        XCTAssertEqual(servicesContents, [], "no staging copy left behind")
+    }
+
+    // Replacing someone else's workflow (Settings > Replace) keeps it in the Trash.
+    func testReplacedWorkflowGoesToTheTrash() throws {
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        try quickAction.install()
+        XCTAssertEqual(quickAction.state, .installed)
+        XCTAssertEqual(trashed.count, 1)
+        XCTAssertTrue(QuickAction.isLegacy(command: QuickAction.command(of: trashed[0]) ?? ""), "the old workflow, intact")
+        XCTAssertEqual(servicesContents, [QuickAction.workflowName])
+    }
+
+    // A copy that fails leaves the installed workflow as it was.
+    func testFailedInstallKeepsTheOldWorkflow() throws {
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        var broken = QuickAction(template: root.appendingPathComponent("missing.workflow"), servicesFolder: services)
+        broken.discard = quickAction.discard
+        broken.refresh = { XCTFail("nothing changed") }
+        XCTAssertThrowsError(try broken.install())
+        XCTAssertEqual(quickAction.state, .legacy)
+        XCTAssertEqual(trashed, [])
+        XCTAssertEqual(servicesContents, [QuickAction.workflowName], "no staging copy left behind")
     }
 
     // 7f. The AppleScript version's workflow is replaced at launch whatever the user answers to the offer.
