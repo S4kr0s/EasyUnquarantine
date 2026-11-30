@@ -246,7 +246,8 @@ final class QuickActionTests: FixtureTestCase {
                 guard exchanges else { throw POSIXError(.ENOTSUP) }
                 try QuickAction.swap(a, b)
             }
-            XCTAssertThrowsError(try racing.install(replacing: .legacy), "exchanges: \(exchanges)")
+            let cleanup = LegacyCleanup(quickAction: racing, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+            XCTAssertThrowsError(try cleanup.replaceLegacyQuickAction(), "exchanges: \(exchanges)")
             XCTAssertTrue(FileManager.default.fileExists(atPath: installed.appendingPathComponent("Contents/custom").path))
             XCTAssertEqual(quickAction.state, .other)
             XCTAssertEqual(trashed, [])
