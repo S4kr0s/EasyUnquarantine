@@ -23,6 +23,21 @@ awk -v head="## [$VERSION]" '
         if (!index(substr($0, index($0, "<!--") + 4), "-->")) comment = 1
         keep(1); next
     }
+    # Raw HTML blocks (CommonMark types 1 and 6) hold no headings either: <pre>, <script>, <style> or
+    # <textarea> up to its closing tag; <div>, <details>, <table> and the other block tags up to a blank
+    # line. Their lines are notes, shown as they are.
+    htmlend != "" {
+        if (htmlend == "blank" ? $0 !~ /[^[:space:]]/ : index(tolower($0), htmlend)) htmlend = ""
+        keep(); next
+    }
+    fence == "" && tolower($0) ~ /^ ? ? ?<(pre|script|style|textarea)([ \t>]|$)/ {
+        t = tolower($0); sub(/^ *</, "", t); sub(/[ \t>].*/, "", t)
+        if (!index(tolower($0), "</" t ">")) htmlend = "</" t ">"
+        keep(); next
+    }
+    fence == "" && tolower($0) ~ /^ ? ? ?<\/?(address|article|aside|blockquote|body|center|details|dialog|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|html|li|main|nav|ol|p|section|summary|table|tbody|td|th|thead|tr|ul)([ \t>]|\/?>|$)/ {
+        htmlend = "blank"; keep(); next
+    }
     # A heading inside a ``` or ~~~ fence is an example, not a section. A fence closes only with a line
     # that is just a run of its own character, at least as long (CommonMark), so ```` can hold ```.
     # Indented 4 spaces or more, a fence line is code, not a fence.

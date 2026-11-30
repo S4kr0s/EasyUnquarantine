@@ -839,6 +839,15 @@ check "notes: a CRLF changelog closes its fence and stops at the next version" t
 print -r -- $'# Changelog\n\n## [2.3.4]\nFixed a crash.\n***\nOlder releases\n==============\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: *** is a rule, the Setext heading after it ends the section" test "$OUTPUT" = $'Fixed a crash.\n***'
+print -r -- $'# Changelog\n\n## [Unreleased]\n<pre>\n## [2.3.4]\nexample\n</pre>\n' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: ## [x] inside <pre> is no section" test -z "$OUTPUT"
+print -r -- $'# Changelog\n\n## [Unreleased]\n<div>\n## [2.3.4]\nexample\n</div>\n' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: ## [x] inside a <div> block is no section" test -z "$OUTPUT"
+print -r -- $'# Changelog\n\n## [2.3.4]\n<details>\n<summary>More</summary>\n\n- Inside.\n</details>\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: an HTML block in the section is kept, the next version still ends it" test "$OUTPUT" = $'<details>\n<summary>More</summary>\n\n- Inside.\n</details>'
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
