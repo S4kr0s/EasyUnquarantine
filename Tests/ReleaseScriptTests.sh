@@ -753,6 +753,17 @@ run scripts/release-notes.sh 2.3.4
 check "notes: a bare ## ends an empty section" test -z "$OUTPUT"
 run scripts/release-check.sh v2.3.4
 check "check: refuses an empty section before a bare ##" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n\nArchive\n=======\n- Old notes.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a Setext = heading ends an empty section" test -z "$OUTPUT"
+run scripts/release-check.sh v2.3.4
+check "check: refuses an empty section before a Setext heading" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n- Real.\n\nOlder\n-----\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a Setext - heading ends the section" test "$OUTPUT" = "- Real."
+print -r -- $'# Changelog\n\n## [2.3.4]\n- Real.\n---\n- More.\n\n---\n- Last.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: --- under a list item or a blank line is a rule" test "$OUTPUT" = $'- Real.\n---\n- More.\n\n---\n- Last.'
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."

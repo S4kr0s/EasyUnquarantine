@@ -7,7 +7,7 @@ cd "${0:A:h:h}"
 VERSION=${1:?usage: release-notes.sh <version>}
 awk -v head="## [$VERSION]" '
     # Notes that are only hidden HTML comments are no notes (shown stays 0).
-    function keep(hidden) { if (found) { line[++n] = $0; if ($0 ~ /[^[:space:]]/) { if (!first) first = n; last = n; if (!hidden) shown = 1 } } }
+    function keep(hidden) { if (found) { line[++n] = $0; hid[n] = hidden } }
     # A heading inside an HTML comment block (a line starting with <!--, up to the line with -->) is a
     # hidden draft, not a section; fences there are not fences. An inline <!-- hides no heading.
     comment { if (index($0, "-->")) comment = 0; keep(1); next }
@@ -37,6 +37,13 @@ awk -v head="## [$VERSION]" '
         if (h == head || index(h, head " - ") == 1) found = 1
         next
     }
+    # A Setext heading (a paragraph line underlined with = or -) ends the section too; its text line is
+    # the heading, not notes. Under a list item, a fence or a blank line, --- is a rule, not an underline.
+    found && n && /^ ? ? ?(=+|-+)[ \t]*$/ && line[n] ~ /[^[:space:]]/ && !hid[n] &&
+        line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ && line[n] !~ /^ ? ? ?(```|~~~)/ { n--; exit }
     found { keep() }
-    END { for (i = first; shown && i <= last; i++) print line[i] }
+    END {
+        for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) { if (!first) first = i; last = i; if (!hid[i]) shown = 1 }
+        for (i = first; shown && i <= last; i++) print line[i]
+    }
 ' CHANGELOG.md
