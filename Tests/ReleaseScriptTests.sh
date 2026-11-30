@@ -691,7 +691,7 @@ export STAPLER=$STUBS/stapler SPCTL=$STUBS/spctl
 # …/commits/tags/<tag>` resolves the tag in $GITHUB_GIT, the bare repo standing in for github.com.
 mkdir -p "$STUBS/ghpath"
 print -r -- '#!/bin/zsh
-print -r -- "gh $*" >> "$GH_LOG"
+print -r -- "gh $*${GH_HOST:+ [GH_HOST=$GH_HOST]}${GH_REPO:+ [GH_REPO=$GH_REPO]}" >> "$GH_LOG"
 if [[ $1 == api ]]; then
     p=${${(M)@:#repos/*}[1]}
     case $p in
@@ -703,7 +703,10 @@ if [[ $1 == api ]]; then
     esac
     exit 0
 fi
-[[ $1 == release && $2 == view ]] && { print ${GH_IS_DRAFT:-false}; exit 0; }
+if [[ $1 == release && $2 == view ]]; then
+    if grep -q "release create" "$GH_LOG"; then print ${GH_IS_DRAFT:-true}; else print ${GH_DRAFT_BEFORE:-false}; fi
+    exit 0
+fi
 for (( i = 1; i <= $#; i++ )); do [[ ${@[i]} == --notes-file ]] && cat "${@[i+1]}" >> "$GH_LOG"; done
 exit ${GH_RC:-0}' > "$STUBS/ghpath/gh"
 chmod +x "$STUBS/ghpath/gh"
@@ -811,6 +814,9 @@ check "notes: a Setext heading opening with a code span ends an empty section" t
 print -r -- $'# Changelog\n\n## [2.3.4]\n- A long entry\n  wrapped here.\n---\n- Later.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: --- under a wrapped list item is a rule" test "$OUTPUT" = $'- A long entry\n  wrapped here.\n---\n- Later.'
+print -r -- $'# Changelog\n\n## [2.3.4]\n> Important change.\n---\n- Fixed.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: --- under a block quote is a rule" test "$OUTPUT" = $'> Important change.\n---\n- Fixed.'
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
@@ -1076,7 +1082,9 @@ check "publish (live): --verify-tag --repo github.com/S4kr0s/EasyUnquarantine" c
 check "publish (live): uploads a draft first" contains "$(<$GH_LOG)" "--repo github.com/S4kr0s/EasyUnquarantine --draft"
 check "publish (live): then publishes it as latest" contains "$(<$GH_LOG)" "gh release edit v2.3.4 --draft=false --repo github.com/S4kr0s/EasyUnquarantine --latest"
 check "publish (live): releases listed from github.com's S4kr0s/EasyUnquarantine" contains "$(<$GH_LOG)" "gh api --hostname github.com --paginate repos/S4kr0s/EasyUnquarantine/releases"
-check "publish (live): GH_HOST doesn't reach gh" test -z "$(grep -l ghe.example.com "$GH_LOG")"
+check "publish (live): GH_HOST doesn't reach gh" test -z "$(grep -l 'GH_HOST=' "$GH_LOG")"
+check "publish (live): GH_REPO doesn't reach gh" test -z "$(grep -l 'GH_REPO=' "$GH_LOG")"
+check "publish (live): no draft deleted" test -z "$(grep 'release delete' "$GH_LOG")"
 check "publish (live): notes passed" contains "$(<$GH_LOG)" "- The thing."
 # The tag moves on GitHub while the release is prepared: nothing is published.
 rm -f "$GH_LOG"; : > "$GH_RELEASES"
@@ -1093,7 +1101,7 @@ check "publish (first release): exit 0" test $STATUS -eq 0
 check "publish (first release): gh got the tag and both assets" contains "$(<$GH_LOG)" "gh release create v2.3.4 build/release/EasyUnquarantine-2.3.4.zip build/release/appcast.xml"
 print v2.3.2 > "$GH_RELEASES"
 rm -f "$GH_LOG"
-run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 scripts/publish-release.sh
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_IS_DRAFT=false scripts/publish-release.sh
 check "publish (live): a failed gh fails the publish" test $STATUS -ne 0
 check "publish (live): that failure came from gh release create" contains "$(<$GH_LOG)" "gh release create v2.3.4"
 check "publish (live): a published release is never deleted" test -z "$(grep 'release delete' "$GH_LOG")"
@@ -1102,6 +1110,13 @@ rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_IS_DRAFT=true scripts/publish-release.sh
 check "publish (failed upload): exit 1" test $STATUS -ne 0
 check "publish (failed upload): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh release delete v2.3.4"
+# A draft someone saved for the tag before the run: refused, and neither replaced nor deleted.
+rm -f "$GH_LOG"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_DRAFT_BEFORE=true scripts/publish-release.sh
+check "publish (existing draft): exit 1" test $STATUS -ne 0
+check "publish (existing draft): says so" contains "$OUTPUT" "already has a draft for v2.3.4"
+check "publish (existing draft): nothing created" test -z "$(grep 'release create' "$GH_LOG")"
+check "publish (existing draft): nothing deleted" test -z "$(grep 'release delete' "$GH_LOG")"
 
 # The workflows: release.yml runs only for v* tags, in the release environment, with the full history.
 WF=$REPO/.github/workflows/release.yml
@@ -1155,17 +1170,25 @@ cp "$REPO/Package.resolved" "$CHECKOUT/"
 print -r -- '#!/bin/zsh
 print -r -- "git $*" >> "$GIT_LOG"
 [[ $* == *"credential.helper= "* && ${GIT_TERMINAL_PROMPT:-} == 0 ]] || exit 9
+[[ $* == *" fetch -q --depth 1 "* ]] || exit 8
+grep -qxF -- "${@[-1]}" "$MISSING_REVS" 2>/dev/null && exit 7
 grep -qxF -- "${@[-2]}" "$PUBLIC_URLS"' > "$STUBS/git"
 chmod +x "$STUBS/git"
-export GIT_LOG=$ROOT/git.log PUBLIC_URLS=$ROOT/public.txt
+export GIT_LOG=$ROOT/git.log PUBLIC_URLS=$ROOT/public.txt MISSING_REVS=$ROOT/missing.txt
 print -l https://github.com/S4kr0s/EasyKit.git https://github.com/sparkle-project/Sparkle > "$PUBLIC_URLS"
 run env GIT="$STUBS/git" scripts/check-dependencies.sh
 check "dependencies: all public passes" test $STATUS -eq 0
-check "dependencies: asks for every pin" test "$(grep -c ls-remote "$GIT_LOG")" -eq "$(grep -c '"location"' "$REPO/Package.resolved")"
+check "dependencies: fetches every pin" test "$(grep -c ' fetch ' "$GIT_LOG")" -eq "$(grep -c '"location"' "$REPO/Package.resolved")"
+check "dependencies: at its pinned revision" contains "$(<$GIT_LOG)" "$(plutil -extract pins.0.state.revision raw -o - "$REPO/Package.resolved")"
+plutil -extract pins.0.state.revision raw -o - "$REPO/Package.resolved" > "$MISSING_REVS"
+run env GIT="$STUBS/git" scripts/check-dependencies.sh
+check "dependencies: a public repository without the pinned commit fails" test $STATUS -ne 0
+check "dependencies: says which revision" contains "$OUTPUT" "cannot be read at $(<$MISSING_REVS)"
+rm "$MISSING_REVS"
 print -l https://github.com/sparkle-project/Sparkle > "$PUBLIC_URLS"
 run env GIT="$STUBS/git" scripts/check-dependencies.sh
 check "dependencies: a private EasyKit fails" test $STATUS -ne 0
-check "dependencies: names it" contains "$OUTPUT" "S4kr0s/EasyKit.git cannot be read without a token"
+check "dependencies: names it" contains "$OUTPUT" "S4kr0s/EasyKit.git cannot be read at"
 rm "$CHECKOUT/Package.resolved"
 run env GIT="$STUBS/git" scripts/check-dependencies.sh
 check "dependencies: no Package.resolved fails" test $STATUS -ne 0

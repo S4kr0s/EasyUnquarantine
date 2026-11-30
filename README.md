@@ -11,9 +11,8 @@ terminal. Requires macOS 15 or later on Apple Silicon.
 Items you don't own are retried with one administrator prompt. The result shows as a notification, or as an
 alert when notifications are off or something failed.
 
-Only use this on apps you trust. Removing quarantine means Gatekeeper no longer checks that item (its
-signature and notarization) when it is opened. The app warns about this once. See [SECURITY.md](SECURITY.md)
-for how the admin retry is kept safe.
+Only use this on apps you trust: it bypasses Gatekeeper's check for those items. The app warns about this
+once. See [SECURITY.md](SECURITY.md) for how the admin retry is kept safe.
 
 Privacy: no telemetry or analytics. The only network contact is the update check (Sparkle): it reads
 `appcast.xml` from github.com and downloads updates from GitHub's release asset hosts
