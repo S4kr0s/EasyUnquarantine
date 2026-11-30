@@ -67,7 +67,7 @@ cp Info.plist "$PLIST"
 
 # --- Sign ------------------------------------------------------------------------
 "${CODESIGN_CMD[@]}" --force --options runtime --sign "${IDENTITY:--}" "$APP"
-echo "Built $APP $VERSION ($BUILD), signed with: ${IDENTITY:+$IDENTITY_NAME}${IDENTITY:-ad-hoc}"
+echo "Built $APP $VERSION ($BUILD), signed with: ${${IDENTITY:+$IDENTITY_NAME}:-ad-hoc}"
 
 if (( INSTALL )); then
     DEST=${INSTALL_DIR:-/Applications}
