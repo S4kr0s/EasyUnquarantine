@@ -6,7 +6,7 @@ set -euo pipefail
 cd "${0:A:h:h}"
 VERSION=${1:?usage: release-notes.sh <version>}
 awk -v head="## [$VERSION]" '
-    # Notes that are only hidden HTML comments are no notes (shown stays 0).
+    # Notes that are only hidden HTML comments or subheadings (### Fixed) are no notes (shown stays 0).
     # A list item, fence or ATX heading line: never part of a paragraph.
     function block(s) { return s ~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ || fenceline(s) || s ~ /^ ? ? ?#+([ \t]|$)/ || s ~ /^ ? ? ?>/ || s ~ /^ ? ? ?(\*[ \t]*\*[ \t]*\*[* \t]*|_[ \t]*_[ \t]*_[_ \t]*)$/ }
     # A fence line: ~~~, or ``` with no backtick after its run (```x``` opens a paragraph with a code span).
@@ -73,7 +73,7 @@ awk -v head="## [$VERSION]" '
     }
     found { keep() }
     END {
-        for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) { if (!first) first = i; last = i; if (!hid[i]) shown = 1 }
+        for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) { if (!first) first = i; last = i; if (!hid[i] && line[i] !~ /^ ? ? ?#+([ \t]|$)/) shown = 1 }
         for (i = first; shown && i <= last; i++) print line[i]
     }
 ' CHANGELOG.md

@@ -848,6 +848,9 @@ check "notes: ## [x] inside a <div> block is no section" test -z "$OUTPUT"
 print -r -- $'# Changelog\n\n## [2.3.4]\n<details>\n<summary>More</summary>\n\n- Inside.\n</details>\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: an HTML block in the section is kept, the next version still ends it" test "$OUTPUT" = $'<details>\n<summary>More</summary>\n\n- Inside.\n</details>'
+print -r -- $'# Changelog\n\n## [2.3.4]\n### Fixed\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a section with only a subheading has no notes" test -z "$OUTPUT"
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
