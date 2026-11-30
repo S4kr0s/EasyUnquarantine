@@ -186,6 +186,27 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(trashed, [])
     }
 
+    // The old workflow set to another shell or to read stdin in Automator is theirs now too.
+    func testLegacyWorkflowWithChangedShellIsLeftAlone() throws {
+        for (key, value) in [("shell", "/bin/bash" as Any), ("inputMethod", 0 as Any)] {
+            try? FileManager.default.removeItem(at: quickAction.installedURL)
+            try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+            let wflow = quickAction.installedURL.appendingPathComponent("Contents/document.wflow")
+            var plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: wflow), format: nil) as! [String: Any]
+            var actions = plist["actions"] as! [[String: Any]]
+            var action = actions[0]["action"] as! [String: Any]
+            var parameters = action["ActionParameters"] as! [String: Any]
+            parameters[key] = value
+            action["ActionParameters"] = parameters; actions[0]["action"] = action; plist["actions"] = actions
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: wflow)
+            XCTAssertEqual(quickAction.state, .other, key)
+            let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+            XCTAssertFalse(try cleanup.replaceLegacyQuickAction(), key)
+        }
+        XCTAssertEqual(trashed, [])
+    }
+
     // The old workflow set to receive only folders in Automator is theirs now too.
     func testLegacyWorkflowWithChangedInputIsLeftAlone() throws {
         try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)

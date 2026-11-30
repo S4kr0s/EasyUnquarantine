@@ -32,8 +32,10 @@ public struct QuickAction {
         guard occupied else { return .notInstalled }
         let command = Self.command(of: installedURL) ?? ""
         if isOurs { return Self.services(of: installedURL) == Self.services(of: template) ? .installed : .other }
-        // The old workflow declared the same service as the template; one whose input was changed is someone's.
-        if Self.isLegacy(command: command), Self.services(of: installedURL) == Self.services(of: template) { return .legacy }
+        // The old workflow ran its body the way the template does (zsh, input as arguments) and declared the same
+        // service; one whose shell, input or service was changed is someone's.
+        if Self.isLegacy(command: command), matchesTemplate(["inputMethod", "shell"]),
+           Self.services(of: installedURL) == Self.services(of: template) { return .legacy }
         return .other
     }
 
@@ -67,11 +69,11 @@ public struct QuickAction {
     var occupied: Bool { (try? FileManager.default.attributesOfItem(atPath: installedURL.path)) != nil }
 
     /// The installed workflow's action is the template's: the same command, shell and input (as arguments).
-    var isOurs: Bool {
+    var isOurs: Bool { matchesTemplate(["COMMAND_STRING", "inputMethod", "shell"]) }
+
+    private func matchesTemplate(_ keys: [String]) -> Bool {
         guard let installed = Self.parameters(of: installedURL), let ours = Self.parameters(of: template) else { return false }
-        return ["COMMAND_STRING", "inputMethod", "shell"].allSatisfy {
-            (installed[$0] as? NSObject) == (ours[$0] as? NSObject)
-        }
+        return keys.allSatisfy { (installed[$0] as? NSObject) == (ours[$0] as? NSObject) }
     }
 
     /// The service declaration Finder reads (menu title, file types it takes). Installed means the template's.
