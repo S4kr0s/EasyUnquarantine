@@ -157,6 +157,24 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(servicesContents, [QuickAction.workflowName], "no staging copy left behind")
     }
 
+    // A Trash that fails swaps the old workflow back: the path is never left empty or half-written.
+    func testFailedTrashKeepsTheOldWorkflow() throws {
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        var failing = quickAction
+        failing.discard = { url in
+            XCTAssertEqual(url.lastPathComponent, QuickAction.workflowName, "the old workflow keeps its name")
+            XCTAssertTrue(QuickAction.isLegacy(command: QuickAction.command(of: url) ?? ""))
+            XCTAssertEqual(QuickAction.command(of: self.quickAction.installedURL), QuickAction.command(of: self.template),
+                           "the new one is already in place")
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        failing.refresh = { XCTFail("nothing changed") }
+        XCTAssertThrowsError(try failing.install())
+        XCTAssertEqual(quickAction.state, .legacy)
+        XCTAssertEqual(servicesContents, [QuickAction.workflowName], "no staging folder left behind")
+    }
+
     // 7f. The AppleScript version's workflow is replaced at launch whatever the user answers to the offer.
     func testLegacyQuickActionIsReplaced() throws {
         try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)

@@ -122,6 +122,17 @@ final class QuarantineRemoverTests: FixtureTestCase {
         XCTAssertEqual(QuarantineRemover.removeReporting(inside, identity: nil).outcome, .failed(EACCES))
     }
 
+    // Chosen while readable, then its folder lost its permissions: the admin retry gets it, not a stale failure.
+    func testItemLockedAwayAfterChoosingNeedsAdmin() throws {
+        let parent = try folder("parent", quarantined: false)
+        let inside = try file("inside", in: parent)
+        let identity = AdminRemoval.identity(of: inside)
+        XCTAssertNotNil(identity)
+        chmod(parent, 0o000)
+        defer { chmod(parent, 0o755) }
+        XCTAssertEqual(QuarantineRemover.removeReporting(inside, identity: identity).outcome, .needsAdmin)
+    }
+
     // 7b. An unreadable subfolder is never reported as done; a vanished entry is a failure.
     func testTraversalErrors() throws {
         let outer = try folder("outer", quarantined: false)

@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 
 /// The Finder Quick Action "Remove Quarantine": a workflow in ~/Library/Services whose only job is
@@ -40,21 +41,41 @@ public struct QuickAction {
     }
 
     /// Installs the template. A workflow already there (an older one, or someone else's) goes to the Trash, and
-    /// only once the new copy is complete: a failed copy leaves it as it was.
+    /// only once the new copy is complete. The two are exchanged in one step (`RENAME_SWAP`), so the path always
+    /// holds a whole workflow, even if the app stops halfway; a failed copy or Trash leaves the old one in place.
     public func install() throws {
         let fm = FileManager.default
         try fm.createDirectory(at: servicesFolder, withIntermediateDirectories: true)
-        // A hidden name in the same folder: not picked up as a Quick Action, and moved into place without copying.
-        let staged = servicesFolder.appendingPathComponent(".\(Self.workflowName)-\(UUID().uuidString)", isDirectory: true)
+        // A hidden folder next to it: not picked up as a Quick Action, on the same volume for the swap, and the old
+        // workflow keeps its name on the way to the Trash.
+        let stage = servicesFolder.appendingPathComponent(".EasyUnquarantine-\(UUID().uuidString)", isDirectory: true)
+        let staged = stage.appendingPathComponent(Self.workflowName, isDirectory: true)
+        var stagedIsOld = false
         do {
+            try fm.createDirectory(at: stage, withIntermediateDirectories: false)
             try fm.copyItem(at: template, to: staged)
-            if occupied { try discard(installedURL) }
-            try fm.moveItem(at: staged, to: installedURL)
+            if occupied {
+                try Self.swap(staged, installedURL)
+                stagedIsOld = true
+                do { try discard(staged) } catch {
+                    try Self.swap(staged, installedURL)
+                    stagedIsOld = false
+                    throw error
+                }
+            } else {
+                try fm.moveItem(at: staged, to: installedURL)
+            }
         } catch {
-            try? fm.removeItem(at: staged)
+            // Never delete the old workflow: if it couldn't be swapped back it stays in the hidden folder.
+            if !stagedIsOld { try? fm.removeItem(at: stage) }
             throw error
         }
+        try? fm.removeItem(at: stage)
         refresh()
+    }
+
+    static func swap(_ a: URL, _ b: URL) throws {
+        guard renamex_np(a.path, b.path, UInt32(RENAME_SWAP)) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
     /// Moves the installed workflow to the Trash, only when it is this app's (checked now, not when Settings
