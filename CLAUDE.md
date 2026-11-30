@@ -26,12 +26,7 @@ or chosen items, retries items the user doesn't own with one admin prompt, and i
   resolves without a token (`scripts/check-dependencies.sh`), then builds in the protected `release`
   environment and publishes the zip and `appcast.xml`. Only Philipp pushes tags.
 - Language checks: `build/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine -AppleLanguages "(de)"`.
-
-## Rules
-- Never build a shell string from file names. The root script is constant; paths go through the hashed
-  request file (see SECURITY.md, including the accepted residual race).
-- Every UI string goes through `String(localized:)` (app) or `strings(…)` (core); `LocalizationTests` fails on
-  a key missing from a language.
+- Contribution rules (admin script, UI strings): CONTRIBUTING.md.
 
 ## Tickets (tix)
 Work is tracked in tix. Your ticket id is in your prompt.
