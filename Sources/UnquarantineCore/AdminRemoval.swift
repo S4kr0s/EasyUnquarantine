@@ -6,9 +6,9 @@ import Foundation
 ///
 /// No file name ever reaches a shell parser. The batch goes into a request file of
 /// `path\0device:inode\0` pairs; the privileged script is constant except for the request
-/// path (as base64), its size and its SHA-256 (as hex). Running as root, it copies at most that many bytes
-/// of the request (whatever the path now leads to) into a fresh root-owned folder in /private/tmp, checks
-/// the copy's hash and feeds
+/// path (as base64), its size and its SHA-256 (as hex). Running as root, it copies the request into a fresh
+/// root-owned folder in /private/tmp without following a symlink (`cp -P`; the user can't make device files),
+/// requires the copy to be a regular file of that size, checks its hash and feeds
 /// the pairs to `xargs -0`, which hands each path to a constant per-item script as `$1`.
 ///
 /// Per item, root checks that the path still leads to the object the user chose (lstat
@@ -91,7 +91,7 @@ public struct AdminRemoval {
         return """
         req=$(printf %s '\(requestBase64)' | /usr/bin/base64 -D)
         d=$(/usr/bin/mktemp -d '\(tools.tempParent)/eunq.XXXXXXXX') || exit 1
-        if /usr/bin/head -c \(size) "$req" > "$d/request" && h=$(/usr/bin/shasum -a 256 "$d/request") && [ "${h%% *}" = '\(sha256)' ]; then
+        if /bin/cp -P "$req" "$d/request" && [ ! -L "$d/request" ] && [ -f "$d/request" ] && [ "$(\(s) -f %z "$d/request")" = '\(size)' ] && h=$(/usr/bin/shasum -a 256 "$d/request") && [ "${h%% *}" = '\(sha256)' ]; then
         /usr/bin/xargs -0 -n2 /bin/sh -c '\(perItem)' _ < "$d/request"
         else
         echo reject

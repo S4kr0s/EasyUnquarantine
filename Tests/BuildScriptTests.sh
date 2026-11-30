@@ -85,7 +85,9 @@ check "a failed copy keeps the installed app" '[[ $STATUS != 0 && $OUT == *"unch
 # An old app with a file that can't be deleted is moved aside whole; the new app still goes in.
 chflags uchg "$DEST/EasyUnquarantine.app/Contents/marker"
 run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true -- --install
-check "a locked old app never leaves half an app" '[[ $STATUS == 0 && $OUT == *"couldn'"'"'t delete the old app"* && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine && ! -e $DEST/EasyUnquarantine.app/Contents/marker && -e $DEST/.EasyUnquarantine.app.old/Contents/marker ]]'
+check "a locked old app never leaves half an app" '[[ $STATUS == 0 && $OUT == *"couldn'"'"'t delete the old app"* && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine && ! -e $DEST/EasyUnquarantine.app/Contents/marker && -n $(print -r -- "$DEST"/.EasyUnquarantine.app.old.*/EasyUnquarantine.app/Contents/marker(N)) ]]'
+run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true -- --install
+check "an undeletable old copy doesn't block the next install" '[[ $STATUS == 0 && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine ]]'
 chflags -R nouchg "$DEST"
 
 # Optional: the real build in this checkout is an arm64 binary.

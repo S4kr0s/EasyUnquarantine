@@ -39,6 +39,11 @@ import UnquarantineCore
         let legacy = LegacyCleanup(quickAction: quickAction)
         do { try legacy.replaceLegacyQuickAction() } catch {
             Diagnostics.logger.error("Replacing the old Quick Action failed: \(error.localizedDescription, privacy: .public)")
+            // Finder still runs the old one, which removes quarantine without the warning: say so.
+            let alert = NSAlert(error: error)
+            alert.messageText = String(localized: "Couldn't replace the old Quick Action")
+            alert.informativeText = String(localized: "Finder's Remove Quarantine still runs the old version, which removes quarantine without a warning. Replace it in Settings.")
+            alert.runModal()
         }
         guard !droplet else { return }
         showMainWindow()

@@ -81,6 +81,20 @@ final class QuickActionTests: FixtureTestCase {
         try quickAction.remove()
     }
 
+    // The same command reading stdin instead of the arguments would open the app with nothing.
+    func testChangedInputIsNotOurs() throws {
+        try quickAction.install()
+        let wflow = quickAction.installedURL.appendingPathComponent("Contents/document.wflow")
+        var plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: wflow), format: nil) as! [String: Any]
+        var actions = plist["actions"] as! [[String: Any]]
+        var action = actions[0]["action"] as! [String: Any]
+        var parameters = action["ActionParameters"] as! [String: Any]
+        parameters["inputMethod"] = 0
+        action["ActionParameters"] = parameters; actions[0]["action"] = action; plist["actions"] = actions
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: wflow)
+        XCTAssertEqual(quickAction.state, .other)
+    }
+
     // Remove checks the workflow again: one put there since Settings looked is left alone.
     func testRemoveLeavesSomeoneElsesWorkflow() throws {
         try quickAction.install()

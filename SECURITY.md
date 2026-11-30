@@ -13,7 +13,8 @@ the first removal.
    standard macOS administrator prompt (`do shell script … with administrator privileges`).
    - The shell script that runs as root is a constant. File names never become part of it: the selected
      paths go into a request file, NUL separated, and the script only receives that file's location (base64
-     encoded) and its SHA-256 hash. Root copies the request into a new root-owned folder and checks the
+     encoded) and its SHA-256 hash. Root copies the request into a new root-owned folder without following a symbolic link
+     (`cp -P`), requires a regular file of the expected size, and checks the
      copy's hash before reading it, so a request changed after you approved it is rejected.
    - Each item carries the identity (`device:inode`) it had when you chose it. Root checks it with `stat`
      (without following links) before any change and again afterwards, and rejects the item if the path

@@ -30,7 +30,7 @@ public struct QuickAction {
     public var state: State {
         guard occupied else { return .notInstalled }
         let command = Self.command(of: installedURL) ?? ""
-        if isOurs(command) { return Self.declaresService(installedURL) ? .installed : .other }
+        if isOurs { return Self.declaresService(installedURL) ? .installed : .other }
         if Self.isLegacy(command: command) { return .legacy }
         return .other
     }
@@ -56,7 +56,7 @@ public struct QuickAction {
     /// Moves the installed workflow to the Trash, only when it is this app's (checked now, not when Settings
     /// last looked: someone else's workflow put there since is left alone).
     public func remove() throws {
-        guard occupied, isOurs(Self.command(of: installedURL)) else { return }
+        guard occupied, isOurs else { return }
         try discard(installedURL)
         refresh()
     }
@@ -64,7 +64,13 @@ public struct QuickAction {
     /// Something is at the workflow's path, even a symlink that leads nowhere.
     var occupied: Bool { (try? FileManager.default.attributesOfItem(atPath: installedURL.path)) != nil }
 
-    func isOurs(_ command: String?) -> Bool { command != nil && command == Self.command(of: template) }
+    /// The installed workflow's action is the template's: the same command, shell and input (as arguments).
+    var isOurs: Bool {
+        guard let installed = Self.parameters(of: installedURL), let ours = Self.parameters(of: template) else { return false }
+        return ["COMMAND_STRING", "inputMethod", "shell"].allSatisfy {
+            (installed[$0] as? NSObject) == (ours[$0] as? NSObject)
+        }
+    }
 
     /// Finder lists a workflow only when its Info.plist declares a service.
     static func declaresService(_ workflow: URL) -> Bool {
@@ -76,6 +82,11 @@ public struct QuickAction {
 
     /// The shell script of a workflow's "Run Shell Script" action.
     static func command(of workflow: URL) -> String? {
+        parameters(of: workflow)?["COMMAND_STRING"] as? String
+    }
+
+    /// The parameters of a workflow's "Run Shell Script" action.
+    static func parameters(of workflow: URL) -> [String: Any]? {
         let url = workflow.appendingPathComponent("Contents/document.wflow")
         guard let data = try? Data(contentsOf: url),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
@@ -83,7 +94,7 @@ public struct QuickAction {
         for action in actions {
             if let inner = action["action"] as? [String: Any],
                let parameters = inner["ActionParameters"] as? [String: Any],
-               let command = parameters["COMMAND_STRING"] as? String { return command }
+               parameters["COMMAND_STRING"] is String { return parameters }
         }
         return nil
     }

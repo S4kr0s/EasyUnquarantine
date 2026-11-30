@@ -14,6 +14,7 @@
 "Couldn't move Unquarantine to the Trash" = "Unquarantine konnte nicht in den Papierkorb gelegt werden";
 "Couldn't remove quarantine" = "Quarantäne konnte nicht entfernt werden";
 "Couldn't remove the Quick Action" = "Die Schnellaktion konnte nicht entfernt werden";
+"Couldn't replace the old Quick Action" = "Die alte Schnellaktion konnte nicht ersetzt werden";
 "Drop files, folders or apps here" = "Dateien, Ordner oder Apps hierher ziehen";
 "EasyUnquarantine replaces it." = "EasyUnquarantine ersetzt sie.";
 "EasyUnquarantine replaces it. Its Quick Action has already been replaced." = "EasyUnquarantine ersetzt sie. Ihre Schnellaktion wurde bereits ersetzt.";
@@ -24,6 +25,7 @@
 "Failed: %@" = "Fehlgeschlagen: %@";
 "File" = "Ablage";
 "Finder Quick Action" = "Finder-Schnellaktion";
+"Finder's Remove Quarantine still runs the old version, which removes quarantine without a warning. Replace it in Settings." = "„Remove Quarantine“ im Finder führt noch die alte Version aus, die die Quarantäne ohne Warnung entfernt. Ersetze sie in den Einstellungen.";
 "Hide EasyUnquarantine" = "EasyUnquarantine ausblenden";
 "Hide Others" = "Andere ausblenden";
 "Install" = "Installieren";

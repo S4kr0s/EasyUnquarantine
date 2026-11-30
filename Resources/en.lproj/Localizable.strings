@@ -14,6 +14,7 @@
 "Couldn't move Unquarantine to the Trash" = "Couldn't move Unquarantine to the Trash";
 "Couldn't remove quarantine" = "Couldn't remove quarantine";
 "Couldn't remove the Quick Action" = "Couldn't remove the Quick Action";
+"Couldn't replace the old Quick Action" = "Couldn't replace the old Quick Action";
 "Drop files, folders or apps here" = "Drop files, folders or apps here";
 "EasyUnquarantine replaces it." = "EasyUnquarantine replaces it.";
 "EasyUnquarantine replaces it. Its Quick Action has already been replaced." = "EasyUnquarantine replaces it. Its Quick Action has already been replaced.";
@@ -24,6 +25,7 @@
 "Failed: %@" = "Failed: %@";
 "File" = "File";
 "Finder Quick Action" = "Finder Quick Action";
+"Finder's Remove Quarantine still runs the old version, which removes quarantine without a warning. Replace it in Settings." = "Finder's Remove Quarantine still runs the old version, which removes quarantine without a warning. Replace it in Settings.";
 "Hide EasyUnquarantine" = "Hide EasyUnquarantine";
 "Hide Others" = "Hide Others";
 "Install" = "Install";

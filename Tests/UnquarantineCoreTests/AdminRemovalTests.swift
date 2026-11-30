@@ -111,7 +111,7 @@ final class AdminRemovalTests: FixtureTestCase {
         let data = AdminRemoval.request(for: [(target.path, AdminRemoval.identity(of: target)!)])
         try data.write(to: request)
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        // Same size, one byte changed (root copies only the hashed size, so appending wouldn't count).
+        // Same size, one byte changed, so only the hash can catch it.
         var changed = data
         changed[changed.startIndex] ^= 0x01
         try changed.write(to: request)
@@ -120,7 +120,7 @@ final class AdminRemovalTests: FixtureTestCase {
         XCTAssertEqual(AdminRemoval.lines(output), ["reject", "end"])
         XCTAssertTrue(isQuarantined(target))
 
-        // A request replaced by a link to an endless device: root copies only the expected size, then rejects.
+        // A request replaced by a link to a device: root copies the link itself, never reads the device, and rejects.
         try FileManager.default.removeItem(at: request)
         try FileManager.default.createSymbolicLink(atPath: request.path, withDestinationPath: "/dev/zero")
         let endless = try NSAppleScriptRunner.run(source).get()
