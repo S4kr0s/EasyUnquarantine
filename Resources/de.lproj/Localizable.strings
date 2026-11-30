@@ -49,8 +49,8 @@
 "Removed: %@" = "Entfernt: %@";
 "Removing quarantine skips Gatekeeper's check for these items, so macOS no longer warns you before they open. This warning is shown only once." = "Ohne Quarantäne prüft Gatekeeper diese Objekte nicht mehr, und macOS warnt dich nicht, bevor sie sich öffnen. Dieser Hinweis erscheint nur einmal.";
 "Replace" = "Ersetzen";
-"Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu." = "Wähle Objekte im Finder aus und dann im Kontextmenü „Schnellaktionen > Quarantäne entfernen“.";
-"Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu. You can change this in Settings." = "Wähle Objekte im Finder aus und dann im Kontextmenü „Schnellaktionen > Quarantäne entfernen“. Du kannst das in den Einstellungen ändern.";
+"Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu." = "Wähle Objekte im Finder aus und dann im Kontextmenü „Schnellaktionen > Remove Quarantine“.";
+"Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu. You can change this in Settings." = "Wähle Objekte im Finder aus und dann im Kontextmenü „Schnellaktionen > Remove Quarantine“. Du kannst das in den Einstellungen ändern.";
 "Settings…" = "Einstellungen …";
 "Show All" = "Alle einblenden";
 "Show Window" = "Fenster anzeigen";
