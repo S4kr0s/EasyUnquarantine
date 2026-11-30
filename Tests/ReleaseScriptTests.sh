@@ -272,6 +272,9 @@ check "submits with the profile and waits" contains "$(<$CALLS)" "--keychain-pro
 check "staples" contains "$(<$CALLS)" "stapler staple"
 check "validates" contains "$(<$CALLS)" "stapler validate"
 check "Gatekeeper assessment" contains "$(<$CALLS)" "spctl --assess --type execute"
+at() { grep -n -m1 -F -- "$1" "$CALLS" | cut -d: -f1 }
+check "order: submit, then staple, then validate, then assess" test "$(at 'notarytool submit')" -lt "$(at 'stapler staple')" \
+    -a "$(at 'stapler staple')" -lt "$(at 'stapler validate')" -a "$(at 'stapler validate')" -lt "$(at 'spctl --assess')"
 check "zip written" test -f "$CHECKOUT/build/release/EasyUnquarantine-1.0.0.zip"
 check "submission zip removed" test ! -e "$CHECKOUT/build/release/notary-submission.zip"
 check "reports notarized" contains "$OUTPUT" "notarized: yes"
@@ -745,6 +748,11 @@ run scripts/release-notes.sh 2.3.4
 check "notes: a tab heading ends an empty section" test -z "$OUTPUT"
 run scripts/release-check.sh v2.3.4
 check "check: refuses an empty section before a tab heading" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n\n##\nUnrelated.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a bare ## ends an empty section" test -z "$OUTPUT"
+run scripts/release-check.sh v2.3.4
+check "check: refuses an empty section before a bare ##" contains "$OUTPUT" "no notes for 2.3.4"
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
@@ -1007,6 +1015,12 @@ check "publish (live): marks the release latest" contains "$(<$GH_LOG)" "--repo 
 check "publish (live): releases listed from github.com's S4kr0s/EasyUnquarantine" contains "$(<$GH_LOG)" "gh api --hostname github.com --paginate repos/S4kr0s/EasyUnquarantine/releases"
 check "publish (live): GH_HOST doesn't reach gh" test -z "$(grep -l ghe.example.com "$GH_LOG")"
 check "publish (live): notes passed" contains "$(<$GH_LOG)" "- The thing."
+# The first release: no release published yet.
+rm -f "$GH_LOG"; : > "$GH_RELEASES"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 scripts/publish-release.sh
+check "publish (first release): exit 0" test $STATUS -eq 0
+check "publish (first release): gh got the tag and both assets" contains "$(<$GH_LOG)" "gh release create v2.3.4 build/release/EasyUnquarantine-2.3.4.zip build/release/appcast.xml"
+print v2.3.2 > "$GH_RELEASES"
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 scripts/publish-release.sh
 check "publish (live): a failed gh fails the publish" test $STATUS -ne 0
@@ -1025,7 +1039,18 @@ check "release.yml: publishes" grep -q 'scripts/publish-release.sh' "$WF"
 check "release.yml: the only condition is the cleanup's always()" test "$(grep -E '^[[:space:]]*(- )?if:' "$WF" | tr -d ' ')" = "if:always()"
 job() { awk -v j="  $1:" '$0 == j {f=1; next} f && /^  [a-z_-]*:$/ {f=0} f' "$WF" }
 check "release.yml: preflight checks the tag" contains "$(job preflight)" 'scripts/release-check.sh "$GITHUB_REF_NAME"'
-check "release.yml: preflight refuses an already released tag" contains "$(job preflight)" 'if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --silent'
+# The "Tag is not released yet" step, run with a gh stand-in: only a confirmed 404 lets the tag through.
+awk '/- name: Tag is not released yet/{f=1} f&&/run: \|/{r=1;next} r&&/^      - |^  [a-z]/{exit} r' "$WF" | sed 's/^          //' > "$ROOT/released.sh"
+mkdir -p "$ROOT/ghapi"
+print -r -- $'#!/bin/zsh\nprint -u2 -r -- "$GH_API_ERR"\nexit $GH_API_RC' > "$ROOT/ghapi/gh"; chmod +x "$ROOT/ghapi/gh"
+released() { OUTPUT=$(PATH="$ROOT/ghapi:$PATH" GITHUB_REPOSITORY=S4kr0s/EasyUnquarantine GITHUB_REF_NAME=v1.0.0 GH_API_RC=$1 GH_API_ERR=$2 bash -e "$ROOT/released.sh" 2>&1); STATUS=$? }
+released 0 ""
+check "release.yml: preflight refuses an already released tag" test $STATUS -ne 0
+released 1 "gh: Not Found (HTTP 404)"
+check "release.yml: preflight passes a tag with no release (404)" test $STATUS -eq 0
+released 1 "gh: Server Error (HTTP 502)"
+check "release.yml: preflight fails on any other API error" test $STATUS -ne 0
+check "release.yml: that failure says so" contains "$OUTPUT" "Couldn't check whether v1.0.0 is released"
 check "release.yml: preflight checks the dependencies resolve without a token" contains "$(job preflight)" "scripts/check-dependencies.sh"
 check "release.yml: preflight has no secrets and no environment" test -z "$(job preflight | grep -e 'secrets\.' -e 'environment:')"
 step() { job release | awk -v s="      - name: $1" '$0 == s {f=1; next} f && /^      - / {f=0} f' }

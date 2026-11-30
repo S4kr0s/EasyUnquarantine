@@ -40,9 +40,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --silent 2>/dev/null; then
+          if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --silent 2>&1); then
             echo "::error::$GITHUB_REF_NAME is already released"; exit 1
           fi
+          # Only a confirmed 404 means "not released"; any other API error stops the run.
+          case $out in
+            *"HTTP 404"*) echo "$GITHUB_REF_NAME is not released yet" ;;
+            *) echo "::error::Couldn't check whether $GITHUB_REF_NAME is released: $out"; exit 1 ;;
+          esac
 
   release:
     needs: preflight

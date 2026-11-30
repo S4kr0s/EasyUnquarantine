@@ -29,7 +29,7 @@ awk -v head="## [$VERSION]" '
     }
     fence != "" { keep(); next }
     # A heading may be indented up to 3 spaces (CommonMark); any # or ## heading ends the section.
-    /^ ? ? ?##?[ \t]/ {
+    /^ ? ? ?##?([ \t]|$)/ {
         if (found) exit
         # Spaces or tabs may follow the #s: compare as "## [x.y.z]".
         h = $0; sub(/^ */, "", h); if (h ~ /^##[ \t]/) { sub(/^##[ \t]+/, "", h); h = "## " h }
