@@ -124,6 +124,16 @@ if [[ $1 == *.installing.*/EasyUnquarantine.app ]]; then mkdir -p "$2/EasyUnquar
 rm -rf "$DEST/EasyUnquarantine.app"
 run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true PATH="$MVDIR:$PATH" -- --install
 check "--install keeps its app when another install's nests in it" '[[ $STATUS == 0 && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine && -e $DEST/EasyUnquarantine.app/EasyUnquarantine.app/Contents/theirs ]]'
+# The move into place fails, and while the old app is put back another install's app appears: the old app is
+# never nested in it, but stays whole in the folder it was moved aside to.
+print -r -- '#!/bin/zsh
+[[ $1 == *.installing.*/EasyUnquarantine.app ]] && exit 1
+if [[ $1 == *.old.*/EasyUnquarantine.app && $2 != */ && ! -e $2 ]]; then mkdir -p "$2/Contents"; touch "$2/Contents/theirs"; fi
+exec /bin/mv "$@"' > "$OTHER_MV"
+rm -rf "$DEST/EasyUnquarantine.app" "$DEST"/.EasyUnquarantine.app.old.*(N)
+mkdir -p "$DEST/EasyUnquarantine.app/Contents"; touch "$DEST/EasyUnquarantine.app/Contents/marker"
+run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true PATH="$MVDIR:$PATH" -- --install
+check "putting the old app back never nests it in another install's" '[[ $STATUS != 0 && -e $DEST/EasyUnquarantine.app/Contents/theirs && ! -e $DEST/EasyUnquarantine.app/EasyUnquarantine.app && -n $(print -r -- "$DEST"/.EasyUnquarantine.app.old.*/EasyUnquarantine.app/Contents/marker(N)) ]]'
 rm -rf "$OTHER_MV" "$MVDIR"
 
 # Optional: the real build in this checkout is an arm64 binary.

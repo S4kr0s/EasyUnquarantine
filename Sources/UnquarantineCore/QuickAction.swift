@@ -29,14 +29,17 @@ public struct QuickAction {
 
     public enum State: Equatable { case notInstalled, installed, legacy, other }
 
-    public var state: State {
-        guard occupied else { return .notInstalled }
-        let command = Self.command(of: installedURL) ?? ""
-        if isOurs { return Self.services(of: installedURL) == Self.services(of: template) ? .installed : .other }
+    public var state: State { state(of: installedURL) }
+
+    /// What the workflow at `url` is (the installed one, or one taken out by an install).
+    func state(of url: URL) -> State {
+        guard (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil else { return .notInstalled }
+        let command = Self.command(of: url) ?? ""
+        if isOurs(url) { return Self.services(of: url) == Self.services(of: template) ? .installed : .other }
         // The old workflow ran its body the way the template does (zsh, input as arguments) and declared the same
         // service; one whose shell, input or service was changed is someone's.
-        if Self.isLegacy(command: command), matchesTemplate(["inputMethod", "shell"]),
-           Self.services(of: installedURL) == Self.services(of: template) { return .legacy }
+        if Self.isLegacy(command: command), matchesTemplate(["inputMethod", "shell"], url),
+           Self.services(of: url) == Self.services(of: template) { return .legacy }
         return .other
     }
 
@@ -45,7 +48,10 @@ public struct QuickAction {
     /// holds a whole workflow, even if the app stops halfway; a failed copy or Trash leaves the old one in place.
     /// HFS+ can't exchange: there the old one is moved aside into the stage first, then the new one in; if the Trash
     /// then fails, the old one stays aside until the next launch (`trashLeftovers`).
-    public func install() throws {
+    ///
+    /// `replacing`: replace only a workflow in this state (automatic migration passes `.legacy`). The one taken out
+    /// is checked after the exchange (or the move aside), so one saved over it meanwhile goes straight back.
+    public func install(replacing expected: State? = nil) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: servicesFolder, withIntermediateDirectories: true)
         trashLeftovers()
@@ -61,11 +67,18 @@ public struct QuickAction {
         do {
             try fm.copyItem(at: template, to: staged)
             if !occupied {
+                // Gone meanwhile: nothing left to replace.
+                if let expected, expected != .notInstalled { throw POSIXError(.ESTALE) }
                 try fm.moveItem(at: staged, to: installedURL)
             } else {
                 do {
                     try exchange(staged, installedURL)
                     stagedIsOld = true
+                    if let expected, state(of: staged) != expected {
+                        try exchange(staged, installedURL)
+                        stagedIsOld = false
+                        throw POSIXError(.ESTALE)
+                    }
                 } catch let error as POSIXError where error.code == .ENOTSUP {
                     // No exchange: move the old one aside into the stage (a rename, so it is whole), then the new one
                     // in. Stopped in between, the next launch puts the old one back (`trashLeftovers`).
@@ -74,6 +87,11 @@ public struct QuickAction {
                     try fm.moveItem(at: installedURL, to: old)
                     // From here the stage may hold the only copy of the old one: never deleted with it.
                     keepStage = true
+                    if let expected, state(of: old) != expected {
+                        try fm.moveItem(at: old, to: installedURL)
+                        keepStage = false
+                        throw POSIXError(.ESTALE)
+                    }
                     do { try fm.moveItem(at: staged, to: installedURL) } catch {
                         if (try? fm.moveItem(at: old, to: installedURL)) != nil { keepStage = false }
                         throw error
@@ -131,6 +149,9 @@ public struct QuickAction {
     static let stagePrefix = ".EasyUnquarantine-"
     static let asideFolder = "old"
 
+    /// Takes a stage's lock without waiting, as cleanup does. Tests replace it to act like a volume without locks.
+    var lockStage: (Int32) -> Int32 = { flock($0, LOCK_EX | LOCK_NB) }
+
     /// Exchanges two items in one step. Tests replace it to act like HFS+.
     var exchange: (URL, URL) throws -> Void = QuickAction.swap
 
@@ -157,7 +178,13 @@ public struct QuickAction {
             let lock = open(stage.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             guard lock >= 0 else { continue }
             defer { close(lock) }
-            guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { continue }
+            if lockStage(lock) != 0 {
+                // A volume without locks (NFS `nolocks`) can't tell a stage in use: one untouched for a minute is
+                // abandoned (an install takes well under a second), or the old workflow could stay aside forever.
+                guard errno == ENOTSUP || errno == EOPNOTSUPP else { continue }
+                var info = stat()
+                guard fstat(lock, &info) == 0, time(nil) - info.st_mtimespec.tv_sec > 60 else { continue }
+            }
             let aside = stage.appendingPathComponent(Self.asideFolder, isDirectory: true)
             if isFolder(aside) {
                 let old = aside.appendingPathComponent(Self.workflowName, isDirectory: true)
@@ -184,10 +211,11 @@ public struct QuickAction {
     var occupied: Bool { (try? FileManager.default.attributesOfItem(atPath: installedURL.path)) != nil }
 
     /// The installed workflow's action is the template's: the same command, shell and input (as arguments).
-    var isOurs: Bool { matchesTemplate(["COMMAND_STRING", "inputMethod", "shell"]) }
+    var isOurs: Bool { isOurs(installedURL) }
+    func isOurs(_ url: URL) -> Bool { matchesTemplate(["COMMAND_STRING", "inputMethod", "shell"], url) }
 
-    private func matchesTemplate(_ keys: [String]) -> Bool {
-        guard let installed = Self.parameters(of: installedURL), let ours = Self.parameters(of: template) else { return false }
+    private func matchesTemplate(_ keys: [String], _ url: URL) -> Bool {
+        guard let installed = Self.parameters(of: url), let ours = Self.parameters(of: template) else { return false }
         return keys.allSatisfy { (installed[$0] as? NSObject) == (ours[$0] as? NSObject) }
     }
 
@@ -264,7 +292,7 @@ public struct LegacyCleanup {
     public func replaceLegacyQuickAction() throws -> Bool {
         quickAction.trashLeftovers()
         guard quickAction.state == .legacy else { return false }
-        try quickAction.install()
+        try quickAction.install(replacing: .legacy)
         return true
     }
 

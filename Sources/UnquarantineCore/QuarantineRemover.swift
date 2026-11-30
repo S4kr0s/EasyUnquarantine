@@ -68,12 +68,20 @@ public enum QuarantineRemover {
     /// The chosen item is opened once without following a symlink, checked against `expected` (its identity when
     /// chosen) on that descriptor, and changed through it. Below it, every entry is reached from its folder's
     /// descriptor (`openat`), not by its path: an item or folder swapped meanwhile can't lead elsewhere.
-    /// `beforeOpen` runs between looking at the chosen item and opening it (tests replace it there).
+    /// `beforeOpen` runs between looking at the chosen item and opening it (tests replace it there);
+    /// `beforeLook` before looking at it (tests lock it away there).
     static func removeReporting(_ url: URL, expected: String?, beforeLstat: (String) -> Void,
+                                beforeLook: () -> Void = {},
                                 beforeOpen: () -> Void = {}) -> (outcome: ItemOutcome, removedSome: Bool) {
         let path = url.path
+        beforeLook()
         var info = stat()
-        guard lstat(path, &info) == 0 else { return (.failed(errno), false) }
+        guard lstat(path, &info) == 0 else {
+            // Locked away since its identity was checked (a folder above lost its permissions): the admin retry,
+            // which checks the identity again, as root.
+            if expected != nil, errno == EACCES || errno == EPERM { return (.needsAdmin, false) }
+            return (.failed(errno), false)
+        }
 
         var sawQuarantine = false
         var needsAdmin = false

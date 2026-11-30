@@ -83,10 +83,23 @@ if (( INSTALL )); then
     OLD=$(mktemp -d "$DEST/.EasyUnquarantine.app.old.XXXXXX") || { rm -rf "$STAGE"; die "couldn't make a folder in $DEST; the installed app is unchanged"; }
     # Puts the old app back, only into an empty place (mv into an existing app would nest it inside).
     # (-L too: a relative symlink moved aside dangles there but is still the old app.)
-    restore() { [[ -e $TARGET || -L $TARGET ]] || [[ ! -e $OLD/EasyUnquarantine.app && ! -L $OLD/EasyUnquarantine.app ]] || mv "$OLD/EasyUnquarantine.app" "$TARGET"; }
+    # If another install's app appears there between the check and mv, mv nests the old app in it: by the old
+    # app's inode, take it back out (and only it) into $OLD.
+    OLD_INODE=
+    restore() {
+        [[ -e $TARGET || -L $TARGET ]] || [[ ! -e $OLD/EasyUnquarantine.app && ! -L $OLD/EasyUnquarantine.app ]] || {
+            mv "$OLD/EasyUnquarantine.app" "$TARGET"
+            if [[ $(stat -f %i "$TARGET" 2>/dev/null) != "$OLD_INODE" && $(stat -f %i "$TARGET/EasyUnquarantine.app" 2>/dev/null) == "$OLD_INODE" ]]; then
+                mv "$TARGET/EasyUnquarantine.app" "$OLD/"
+            fi
+        }
+    }
     # Interrupted between the two moves, put the old app back.
     trap 'restore; exit 130' INT TERM HUP
-    if [[ -e $TARGET || -L $TARGET ]]; then mv "$TARGET" "$OLD/" || { rm -rf "$STAGE"; die "couldn't move the installed app aside; it is unchanged"; }; fi
+    if [[ -e $TARGET || -L $TARGET ]]; then
+        mv "$TARGET" "$OLD/" || { rm -rf "$STAGE"; die "couldn't move the installed app aside; it is unchanged"; }
+        OLD_INODE=$(stat -f %i "$OLD/EasyUnquarantine.app")
+    fi
     # The new app's inode tells where mv put it (the target, or nested in another install's app).
     INODE=$(stat -f %i "$STAGED")
     if [[ -e $TARGET || -L $TARGET ]] || ! mv "$STAGED" "$TARGET"; then

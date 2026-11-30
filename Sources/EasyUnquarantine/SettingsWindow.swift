@@ -45,7 +45,9 @@ import UnquarantineCore
     func refresh() { state = quickAction.state }
 
     func install() {
-        perform(String(localized: "Couldn't install the Quick Action"), quickAction.install)
+        // Replaces only what Settings showed when the user chose: a workflow saved there since is left alone.
+        let shown = state
+        perform(String(localized: "Couldn't install the Quick Action")) { [quickAction] in try quickAction.install(replacing: shown) }
     }
 
     func remove() {

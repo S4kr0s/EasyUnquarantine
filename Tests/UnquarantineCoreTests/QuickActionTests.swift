@@ -225,6 +225,35 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(servicesContents, [QuickAction.workflowName])
     }
 
+    // Migration replaces only the old workflow: one saved over it while the new copy was being made is put back,
+    // never trashed, with or without an exchange.
+    func testMigrationLeavesAWorkflowSavedMeanwhile() throws {
+        for exchanges in [true, false] {
+            try? FileManager.default.removeItem(at: services)
+            try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+            XCTAssertEqual(quickAction.state, .legacy)
+            let installed = quickAction.installedURL
+            var saved = false
+            var racing = quickAction
+            racing.exchange = { a, b in
+                if !saved {
+                    saved = true
+                    try FileManager.default.removeItem(at: installed)
+                    try FileManager.default.createDirectory(at: installed.appendingPathComponent("Contents/custom"),
+                                                            withIntermediateDirectories: true)
+                }
+                guard exchanges else { throw POSIXError(.ENOTSUP) }
+                try QuickAction.swap(a, b)
+            }
+            XCTAssertThrowsError(try racing.install(replacing: .legacy), "exchanges: \(exchanges)")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: installed.appendingPathComponent("Contents/custom").path))
+            XCTAssertEqual(quickAction.state, .other)
+            XCTAssertEqual(trashed, [])
+            XCTAssertEqual(servicesContents, [QuickAction.workflowName], "exchanges: \(exchanges)")
+        }
+    }
+
     // A stage another instance is still installing from (locked) is left alone by cleanup.
     func testLockedStageIsLeftAlone() throws {
         try quickAction.install()
@@ -238,6 +267,22 @@ final class QuickActionTests: FixtureTestCase {
         close(lock)
         quickAction.trashLeftovers()
         XCTAssertEqual(trashed.count, 1, "abandoned")
+        XCTAssertEqual(servicesContents, [QuickAction.workflowName])
+    }
+
+    // A volume without locks: an install stopped with the old workflow aside is still recovered at launch, once the
+    // stage has been untouched for a minute (a newer one may be in use).
+    func testStageWithoutLocksIsRecovered() throws {
+        let stage = services.appendingPathComponent(".EasyUnquarantine-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: stage.appendingPathComponent("old"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: legacyFixture, to: stage.appendingPathComponent("old/\(QuickAction.workflowName)"))
+        var nfs = quickAction
+        nfs.lockStage = { _ in errno = ENOTSUP; return -1 }
+        nfs.trashLeftovers()
+        XCTAssertEqual(quickAction.state, .notInstalled, "new: may be in use")
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -120)], ofItemAtPath: stage.path)
+        nfs.trashLeftovers()
+        XCTAssertEqual(quickAction.state, .legacy, "the old workflow is back")
         XCTAssertEqual(servicesContents, [QuickAction.workflowName])
     }
 

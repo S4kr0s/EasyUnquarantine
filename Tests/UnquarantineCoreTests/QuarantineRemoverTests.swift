@@ -131,6 +131,10 @@ final class QuarantineRemoverTests: FixtureTestCase {
         chmod(parent, 0o000)
         defer { chmod(parent, 0o755) }
         XCTAssertEqual(QuarantineRemover.removeReporting(inside, identity: identity).outcome, .needsAdmin)
+        chmod(parent, 0o755)
+        // Locked away after the identity check, right before the item is looked at again.
+        XCTAssertEqual(QuarantineRemover.removeReporting(inside, expected: identity, beforeLstat: { _ in },
+                                                         beforeLook: { self.chmod(parent, 0o000) }).outcome, .needsAdmin)
     }
 
     // 7b. An unreadable subfolder is never reported as done; a vanished entry is a failure.
