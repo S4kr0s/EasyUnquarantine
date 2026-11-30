@@ -87,13 +87,17 @@ if (( INSTALL )); then
     # Interrupted between the two moves, put the old app back.
     trap 'restore; exit 130' INT TERM HUP
     if [[ -e $TARGET || -L $TARGET ]]; then mv "$TARGET" "$OLD/" || { rm -rf "$STAGE"; die "couldn't move the installed app aside; it is unchanged"; }; fi
+    # The new app's inode tells where mv put it (the target, or nested in another install's app).
+    INODE=$(stat -f %i "$STAGED")
     if [[ -e $TARGET || -L $TARGET ]] || ! mv "$STAGED" "$TARGET"; then
         restore; rm -rf "$STAGE"
         die "couldn't move the new app into place (another install got there first?); the old app is in $OLD if it isn't back"
     fi
-    # mv moves into a folder that appeared at the target after the check (another install): take it back out.
-    if [[ -e $TARGET/EasyUnquarantine.app ]]; then
-        mv "$TARGET/EasyUnquarantine.app" "$STAGE/" 2>/dev/null; rm -rf "$STAGE"
+    # mv moves into a folder that appeared at the target after the check (another install): take ours back out,
+    # and only ours (another install's app nested in ours is theirs to take out).
+    if [[ $(stat -f %i "$TARGET" 2>/dev/null) != "$INODE" ]]; then
+        [[ $(stat -f %i "$TARGET/EasyUnquarantine.app" 2>/dev/null) == "$INODE" ]] && mv "$TARGET/EasyUnquarantine.app" "$STAGE/" 2>/dev/null
+        rm -rf "$STAGE"
         die "another install put its app in $TARGET first; the old app is in $OLD"
     fi
     rmdir "$STAGE" 2>/dev/null

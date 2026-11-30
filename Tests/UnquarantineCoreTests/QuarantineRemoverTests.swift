@@ -225,33 +225,82 @@ final class QuarantineRemoverTests: FixtureTestCase {
 
     // A socket inside can't be opened: without the attribute it doesn't make the item fail.
     func testSocketInside() throws {
-        let chosen = try folder("sockets", quarantined: false)
+        // A short folder: the test folder is too deep for a socket path (`sun_path`).
+        let chosen = URL(fileURLWithPath: "/tmp/eunq-\(getpid())-sockets", isDirectory: true)
+        try? FileManager.default.removeItem(at: chosen)
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: chosen) }
         let cleared = try file("f", in: chosen)
-        let socketPath = chosen.appendingPathComponent("s").path
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        let fd = try boundSocket(chosen.appendingPathComponent("s").path)
         defer { close(fd) }
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        withUnsafeMutableBytes(of: &address.sun_path) { raw in
-            for (i, byte) in socketPath.utf8.prefix(raw.count - 1).enumerated() { raw[i] = byte }
-        }
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-        }
-        try XCTSkipIf(bound != 0, "socket path too long for this temp folder")
         XCTAssertEqual(QuarantineRemover.remove(chosen), .removed)
         XCTAssertFalse(isQuarantined(cleared))
     }
 
-    // The chosen item replaced after its identity was checked: the descriptor check catches it and nothing changes.
+    // The chosen item replaced after it was looked at, right before it is opened: the check on the descriptor
+    // catches it and nothing changes.
     func testChosenItemReplacedAfterTheCheckIsLeftAlone() throws {
         let chosen = try file("swapped")
         let identity = AdminRemoval.identity(of: chosen)
-        try FileManager.default.removeItem(at: chosen)
-        let replacement = try file("swapped")
-        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, expected: identity, beforeLstat: { _ in }).outcome, .failed(ESTALE))
-        XCTAssertTrue(isQuarantined(replacement))
-        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, expected: AdminRemoval.identity(of: replacement),
+        var replacement: URL?
+        let outcome = QuarantineRemover.removeReporting(chosen, expected: identity, beforeLstat: { _ in }, beforeOpen: {
+            try? FileManager.default.removeItem(at: chosen)
+            replacement = try? self.file("swapped")
+        }).outcome
+        XCTAssertEqual(outcome, .failed(ESTALE))
+        let swapped = try XCTUnwrap(replacement)
+        XCTAssertNotEqual(AdminRemoval.identity(of: swapped), identity)
+        XCTAssertTrue(isQuarantined(swapped))
+        XCTAssertEqual(QuarantineRemover.removeReporting(swapped, expected: AdminRemoval.identity(of: swapped),
                                                          beforeLstat: { _ in }).outcome, .removed)
+    }
+
+    // A file of the user's they may only write (mode 0200) is cleared without the admin retry, chosen or inside.
+    func testWriteOnlyFile() throws {
+        let chosen = try file("write-only")
+        chmod(chosen, 0o200)
+        XCTAssertEqual(QuarantineRemover.remove(chosen), .removed)
+        let top = try folder("with write-only", quarantined: false)
+        let inside = try file("w", in: top)
+        chmod(inside, 0o200)
+        XCTAssertEqual(QuarantineRemover.remove(top), .removed)
+        chmod(chosen, 0o644); chmod(inside, 0o644)
+        XCTAssertFalse(isQuarantined(chosen))
+        XCTAssertFalse(isQuarantined(inside))
+    }
+
+    // A socket whose attributes can't be read may be quarantined: a failure, never "not quarantined". (Sockets
+    // here don't take the attribute, so this one is unreadable without it.)
+    func testUnreadableSocket() throws {
+        // A short path: a socket path longer than `sun_path` is cut short by bind.
+        let socketPath = "/tmp/eunq-\(getpid())-socket"
+        unlink(socketPath)
+        let fd = try boundSocket(socketPath)
+        defer { close(fd); unlink(socketPath) }
+        let chosen = URL(fileURLWithPath: socketPath)
+        XCTAssertEqual(QuarantineRemover.remove(chosen), .notQuarantined, "readable, no attribute")
+        chmod(chosen, 0)
+        defer { chmod(chosen, 0o755) }
+        try XCTSkipIf(getxattr(socketPath, quarantineAttribute, nil, 0, 0, XATTR_NOFOLLOW) < 0 && errno == ENOATTR,
+                      "this file system lets the owner read attributes of a mode-0 socket")
+        XCTAssertEqual(QuarantineRemover.remove(chosen), .failed(EACCES))
+    }
+
+    /// A Unix socket bound at `path`, which must fit `sun_path` (bind would cut a longer one short).
+    func boundSocket(_ path: String) throws -> Int32 {
+        var address = sockaddr_un()
+        try XCTSkipIf(path.utf8.count >= MemoryLayout.size(ofValue: address.sun_path), "socket path too long")
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in
+            for (i, byte) in path.utf8.enumerated() { raw[i] = byte }
+        }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        XCTAssertEqual(bound, 0)
+        var info = stat()
+        XCTAssertTrue(lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFSOCK, "socket at \(path)")
+        return fd
     }
 }

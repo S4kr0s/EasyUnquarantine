@@ -51,23 +51,14 @@ public struct QuickAction {
         trashLeftovers()
         // A hidden folder next to it: not picked up as a Quick Action, on the same volume for the swap, and the old
         // workflow keeps its name on the way to the Trash.
-        let stage = servicesFolder.appendingPathComponent("\(Self.stagePrefix)\(UUID().uuidString)", isDirectory: true)
+        let (stage, stageLock) = try makeLockedStage()
+        // Released after the stage is cleaned up (closing the descriptor drops the lock).
+        defer { close(stageLock) }
         let staged = stage.appendingPathComponent(Self.workflowName, isDirectory: true)
         let aside = stage.appendingPathComponent(Self.asideFolder, isDirectory: true)
         var stagedIsOld = false
         var keepStage = false
-        var stageLock: Int32 = -1
-        // Released after the stage is cleaned up (closing the descriptor drops the lock).
-        defer { if stageLock >= 0 { close(stageLock) } }
         do {
-            try fm.createDirectory(at: stage, withIntermediateDirectories: false)
-            // Held until this install is done: cleanup in another instance skips a stage that is locked.
-            let lock = open(stage.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-            guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
-                if lock >= 0 { close(lock) }
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            }
-            stageLock = lock
             try fm.copyItem(at: template, to: staged)
             if !occupied {
                 try fm.moveItem(at: staged, to: installedURL)
@@ -109,6 +100,32 @@ public struct QuickAction {
         rmdir(aside.path)
         rmdir(stage.path)
         refresh()
+    }
+
+    /// A new stage folder, locked until the install is done: cleanup in another instance skips a locked stage.
+    /// Cleanup may lock and remove a new, empty stage before this install locks it; then the locked folder is no
+    /// longer the one at the stage's path, and another stage is made. A volume without locks (NFS `nolocks`)
+    /// installs unlocked.
+    func makeLockedStage() throws -> (URL, Int32) {
+        var lastError: Error = POSIXError(.ESTALE)
+        for _ in 0..<3 {
+            let stage = servicesFolder.appendingPathComponent("\(Self.stagePrefix)\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
+            let lock = open(stage.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            guard lock >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            if flock(lock, LOCK_EX) != 0, errno != ENOTSUP, errno != EOPNOTSUPP {
+                lastError = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                close(lock); rmdir(stage.path)
+                continue
+            }
+            var locked = stat(), current = stat()
+            if fstat(lock, &locked) == 0, lstat(stage.path, &current) == 0,
+               locked.st_dev == current.st_dev, locked.st_ino == current.st_ino {
+                return (stage, lock)
+            }
+            close(lock)
+        }
+        throw lastError
     }
 
     static let stagePrefix = ".EasyUnquarantine-"

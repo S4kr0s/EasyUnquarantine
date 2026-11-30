@@ -68,7 +68,9 @@ public enum QuarantineRemover {
     /// The chosen item is opened once without following a symlink, checked against `expected` (its identity when
     /// chosen) on that descriptor, and changed through it. Below it, every entry is reached from its folder's
     /// descriptor (`openat`), not by its path: an item or folder swapped meanwhile can't lead elsewhere.
-    static func removeReporting(_ url: URL, expected: String?, beforeLstat: (String) -> Void) -> (outcome: ItemOutcome, removedSome: Bool) {
+    /// `beforeOpen` runs between looking at the chosen item and opening it (tests replace it there).
+    static func removeReporting(_ url: URL, expected: String?, beforeLstat: (String) -> Void,
+                                beforeOpen: () -> Void = {}) -> (outcome: ItemOutcome, removedSome: Bool) {
         let path = url.path
         var info = stat()
         guard lstat(path, &info) == 0 else { return (.failed(errno), false) }
@@ -93,10 +95,12 @@ public enum QuarantineRemover {
             // A device or socket chosen by itself: left alone, like inside a folder.
             if let expected, AdminRemoval.identity(of: url) != expected { return (.failed(ESTALE), false) }
             if getxattr(path, quarantineAttribute, nil, 0, 0, XATTR_NOFOLLOW) >= 0 { return (.failed(ENOTSUP), false) }
-            return (.notQuarantined, false)
+            // Only a missing attribute means not quarantined; one that can't be read is a failure, not a pass.
+            return errno == ENOATTR ? (.notQuarantined, false) : (.failed(errno), false)
         }
         if (info.st_mode & S_IFMT) == S_IFDIR { raiseDescriptorLimit() }
-        let fd = open(path, flags)
+        beforeOpen()
+        let fd = openEntry(info.st_mode, flags) { open(path, $0) }
         guard fd >= 0 else {
             error(errno)
             return (needsAdmin ? .needsAdmin : .failed(failure ?? EIO), false)
@@ -121,14 +125,25 @@ public enum QuarantineRemover {
     enum AttributeResult: Equatable { case removed, absent, denied, error(Int32) }
 
     /// How to open an entry of this type without following a symlink, or nil for one never opened (devices, sockets).
-    /// O_EVTONLY: no read access asked for; O_SYMLINK opens a link itself; O_NONBLOCK: a FIFO never waits.
+    /// O_EVTONLY: no read access asked for; O_SYMLINK opens a link itself; O_NONBLOCK: a FIFO never waits;
+    /// O_NOCTTY: a terminal device swapped in after the type was read never becomes the controlling terminal.
     static func openFlags(_ mode: mode_t) -> Int32? {
         switch mode & S_IFMT {
         case S_IFDIR: O_RDONLY | O_DIRECTORY | O_NOFOLLOW
         case S_IFLNK: O_EVTONLY | O_SYMLINK
         case S_IFCHR, S_IFBLK, S_IFSOCK: nil
-        default: O_EVTONLY | O_NOFOLLOW | O_NONBLOCK
+        default: O_EVTONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY
         }
+    }
+
+    /// Opens with `flags`. O_EVTONLY still needs read permission: a regular file the user may only write (mode
+    /// 0200) opens for writing instead (never truncated), as removing the attribute by path needed only that.
+    static func openEntry(_ mode: mode_t, _ flags: Int32, _ open: (Int32) -> Int32) -> Int32 {
+        let fd = open(flags)
+        guard fd < 0, errno == EACCES, (mode & S_IFMT) == S_IFREG else { return fd }
+        let writable = open(O_WRONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY)
+        if writable < 0 { errno = EACCES }
+        return writable
     }
 
     /// The walk keeps one descriptor open per folder level; a GUI app starts with a soft limit of 256, less than the
@@ -187,9 +202,10 @@ public enum QuarantineRemover {
                 // leaves them alone too (Gatekeeper never checks them). Only one that carries the attribute is
                 // reported as not done (a read by path: at worst a wrong report, nothing is changed).
                 if getxattr(child, quarantineAttribute, nil, 0, 0, XATTR_NOFOLLOW) >= 0 { error(ENOTSUP) }
+                else if errno != ENOATTR { error(errno) }
                 continue
             }
-            let fd = openat(folder, name, flags)
+            let fd = openEntry(info.st_mode, flags) { openat(folder, name, $0) }
             guard fd >= 0 else { error(errno); continue }
             handle(result(fremovexattr(fd, quarantineAttribute, 0)))
             if (info.st_mode & S_IFMT) == S_IFDIR {

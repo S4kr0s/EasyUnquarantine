@@ -116,6 +116,14 @@ exec /bin/mv "$@"' > "$OTHER_MV"; chmod +x "$OTHER_MV"
 MVDIR=$(mktemp -d /tmp/eunq-mvdir.XXXXXX); ln -s "$OTHER_MV" "$MVDIR/mv"
 run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true PATH="$MVDIR:$PATH" -- --install
 check "--install never nests its app in another install's" '[[ $STATUS != 0 && $OUT == *"another install"* && -e $DEST/EasyUnquarantine.app/Contents/theirs && ! -e $DEST/EasyUnquarantine.app/EasyUnquarantine.app ]]'
+# The other way round: ours is in place and the other install nests its app in ours. Ours is installed; the
+# nested app is the other install's to take out, never deleted by ours.
+print -r -- '#!/bin/zsh
+/bin/mv "$@" || exit
+if [[ $1 == *.installing.*/EasyUnquarantine.app ]]; then mkdir -p "$2/EasyUnquarantine.app/Contents"; touch "$2/EasyUnquarantine.app/Contents/theirs"; fi' > "$OTHER_MV"
+rm -rf "$DEST/EasyUnquarantine.app"
+run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true PATH="$MVDIR:$PATH" -- --install
+check "--install keeps its app when another install's nests in it" '[[ $STATUS == 0 && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine && -e $DEST/EasyUnquarantine.app/EasyUnquarantine.app/Contents/theirs ]]'
 rm -rf "$OTHER_MV" "$MVDIR"
 
 # Optional: the real build in this checkout is an arm64 binary.

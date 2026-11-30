@@ -405,7 +405,7 @@ final class QuickActionTests: FixtureTestCase {
         let other = try folder("Other.app", quarantined: false)
         XCTAssertFalse(LegacyCleanup(quickAction: quickAction, legacyApp: other, defaults: defaults).legacyAppPresent)
 
-        // Replaced while the offer was open: the replacement stays; the offered one goes to the Trash.
+        // Replaced while the offer was open: the replacement stays.
         let offered = cleanup.legacyAppIdentity
         XCTAssertNotNil(offered)
         let replacement = root.appendingPathComponent("replacement.app")
@@ -415,5 +415,9 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertThrowsError(try cleanup.moveLegacyAppToTrash(offered: offered))
         XCTAssertTrue(FileManager.default.fileExists(atPath: app.path), "the replacement is left alone")
         XCTAssertThrowsError(try cleanup.moveLegacyAppToTrash(offered: nil))
+
+        // Still the one offered: it goes to the Trash.
+        try cleanup.moveLegacyAppToTrash(offered: cleanup.legacyAppIdentity)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: app.path), "trashed")
     }
 }
