@@ -59,7 +59,23 @@
 				<key>ActionParameters</key>
 				<dict>
 					<key>COMMAND_STRING</key>
-					<string># replaced by build.sh with quickaction.zsh</string>
+					<string># Body of the "Remove Quarantine" Finder Quick Action (Run Shell Script, zsh, input as arguments).
+# build.sh embeds this file into the workflow.
+ok=(); fail=()
+for f in "$@"; do
+  if /usr/bin/xattr -dr com.apple.quarantine "$f" 2&gt;/dev/null; then ok+=("${f:t}"); else fail+=("$f"); fi
+done
+if (( ${#fail} )); then
+  # Items not owned by this user (e.g. installed by root): retry with admin rights.
+  for f in "${fail[@]}"; do
+    if /usr/bin/osascript -e 'on run argv' -e 'do shell script "/usr/bin/xattr -dr com.apple.quarantine " &amp; quoted form of (item 1 of argv) with administrator privileges' -e 'end run' "$f" &gt;/dev/null 2&gt;&amp;1; then
+      ok+=("${f:t}"); fail=("${(@)fail:#$f}")
+    fi
+  done
+fi
+msg="Removed: ${(j:, :)ok}"
+(( ${#fail} )) &amp;&amp; msg="$msg — Failed: ${(j:, :)${fail[@]:t}}"
+/usr/bin/osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Unquarantine"' -e 'end run' "$msg"</string>
 					<key>CheckedForUserDefaultShell</key>
 					<true/>
 					<key>inputMethod</key>
