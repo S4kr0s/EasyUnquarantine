@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Tests build.sh without compiling or signing: each case runs on a copy of the repo in a temp folder whose
-# path has spaces, with a stand-in binary (EASYUNQUARANTINE_PREBUILT_BINARY) and a stub codesign (CODESIGN).
+# path has spaces, with a stand-in binary (EASYUNQUARANTINE_PREBUILT_BINARY), a stub codesign (CODESIGN) and a
+# stub embed-sparkle.sh (EMBED_SPARKLE). Release builds: Tests/ReleaseScriptTests.sh.
 #   Tests/BuildScriptTests.sh          the stubbed cases (a few seconds)
 #   REAL_BUILD=1 Tests/BuildScriptTests.sh   also runs the real ./build.sh in this checkout and checks the binary
 set -uo pipefail
@@ -13,7 +14,11 @@ cat > "$ROOT/codesign" <<'EOF'
 #!/bin/zsh
 print -r -- "codesign $*" >> "$CALLS"
 EOF
-chmod +x "$ROOT/codesign"
+cat > "$ROOT/embed-sparkle" <<'EOF2'
+#!/bin/zsh
+print -r -- "embed $*" >> "$CALLS"
+EOF2
+chmod +x "$ROOT/codesign" "$ROOT/embed-sparkle"
 print '#!/bin/sh\necho stand-in' > "$ROOT/stand-in binary"
 chmod +x "$ROOT/stand-in binary"
 
@@ -33,7 +38,7 @@ run() {
     (cd "$REPO" && tar cf - --exclude .build --exclude build --exclude .git .) | (cd "$COPY" && tar xf -)
     export CALLS=$COPY/calls
     : > "$CALLS"
-    OUT=$(cd "$COPY" && env CODESIGN="$ROOT/codesign" EASYUNQUARANTINE_PREBUILT_BINARY="$ROOT/stand-in binary" "${vars[@]}" ./build.sh "${opts[@]}" 2>&1)
+    OUT=$(cd "$COPY" && env CODESIGN="$ROOT/codesign" EMBED_SPARKLE="$ROOT/embed-sparkle" SPARKLE_FRAMEWORK="/fw dir/Sparkle.framework" EASYUNQUARANTINE_PREBUILT_BINARY="$ROOT/stand-in binary" "${vars[@]}" ./build.sh "${opts[@]}" 2>&1)
     STATUS=$?
 }
 plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$COPY/build/EasyUnquarantine.app/Contents/Info.plist" 2>/dev/null }
@@ -45,7 +50,10 @@ check "development build succeeds ($OUT)" '[[ $STATUS == 0 ]]'
 check "binary copied" '[[ $(cat "$APP/MacOS/EasyUnquarantine") == *"echo stand-in"* && -x $APP/MacOS/EasyUnquarantine ]]'
 check "bundle id" '[[ $(plist CFBundleIdentifier) == de.sakros.EasyUnquarantine ]]'
 check "build number" '[[ $(plist CFBundleVersion) == 42 ]]'
-check "short version" '[[ $(plist CFBundleShortVersionString) == 0.0.0 ]]'
+check "short version from VERSION" '[[ $(plist CFBundleShortVersionString) == $(<$REPO/VERSION) ]]'
+check "no update feed in development builds" '[[ -z $(plist SUFeedURL) && -z $(plist SUPublicEDKey) ]]'
+check "Sparkle embedded before the app is signed" '[[ $(head -1 "$CALLS") == "embed build/EasyUnquarantine.app --sign AAAA --framework /fw dir/Sparkle.framework" ]]'
+check "license and notices bundled" '[[ -s $APP/Resources/LICENSE && -s $APP/Resources/en.lproj/THIRD_PARTY_NOTICES.md && -s $APP/Resources/de.lproj/THIRD_PARTY_NOTICES.md && ! -e $APP/Resources/THIRD_PARTY_NOTICES.md ]]'
 check "macOS 15" '[[ $(plist LSMinimumSystemVersion) == 15.0 ]]'
 check "opens any item" '[[ $(plist CFBundleDocumentTypes:0:LSItemContentTypes:0) == public.item ]]'
 for lang in en de; do
@@ -67,7 +75,11 @@ check "ad hoc without identities" '[[ $STATUS == 0 && $OUT == *"signed with: ad-
 # Bad input.
 run BUILD_NUMBER=12a CODESIGN_IDENTITIES=""
 check "rejects a build number that is not a whole number" '[[ $STATUS != 0 && $OUT == *"whole number"* && ! -s $CALLS ]]'
-run BUILD_NUMBER=1 CODESIGN_IDENTITIES="" -- --release
+run BUILD_NUMBER=1 VERSION_OVERRIDE=1.0 CODESIGN_IDENTITIES=""
+check "rejects a version that is not MAJOR.MINOR.PATCH" '[[ $STATUS != 0 && $OUT == *"MAJOR.MINOR.PATCH"* && ! -s $CALLS ]]'
+run BUILD_NUMBER=1 VERSION_OVERRIDE=9.8.7 CODESIGN_IDENTITIES=""
+check "VERSION_OVERRIDE stamps a development build" '[[ $STATUS == 0 && $(plist CFBundleShortVersionString) == 9.8.7 ]]'
+run BUILD_NUMBER=1 CODESIGN_IDENTITIES="" -- --bogus
 check "rejects unknown options" '[[ $STATUS != 0 && $OUT == *"unknown option"* ]]'
 
 # --install, into a temp folder: replaces the old app; a failed copy leaves the old app in place.

@@ -1,0 +1,50 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? The report window's text helps.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "macOS 15.6 (24G84)"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: EasyUnquarantine version
+      description: EasyUnquarantine → About EasyUnquarantine.
+      placeholder: "1.0.0 (42)"
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac model
+      description: Apple menu → About This Mac.
+      placeholder: "MacBook Pro 14-inch, M3, 2023"
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you start it?
+      options:
+        - Dropped items on the window
+        - Dropped items on the Dock icon
+        - Finder Quick Action
+        - Choose… in the window
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Download …
+        2. Drop it on …

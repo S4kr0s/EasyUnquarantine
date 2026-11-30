@@ -1,0 +1,41 @@
+#!/bin/zsh
+# Prints the CHANGELOG.md section for one version ("## [1.0.0] - …"), without its heading
+# and without leading or trailing blank lines.
+#   scripts/release-notes.sh 1.0.0
+set -euo pipefail
+cd "${0:A:h:h}"
+VERSION=${1:?usage: release-notes.sh <version>}
+awk -v head="## [$VERSION]" '
+    # Notes that are only hidden HTML comments are no notes (shown stays 0).
+    function keep(hidden) { if (found) { line[++n] = $0; if ($0 ~ /[^[:space:]]/) { if (!first) first = n; last = n; if (!hidden) shown = 1 } } }
+    # A heading inside an HTML comment block (a line starting with <!--, up to the line with -->) is a
+    # hidden draft, not a section; fences there are not fences. An inline <!-- hides no heading.
+    comment { if (index($0, "-->")) comment = 0; keep(1); next }
+    fence == "" && /^ ? ? ?<!--/ {
+        if (!index(substr($0, index($0, "<!--") + 4), "-->")) comment = 1
+        keep(1); next
+    }
+    # A heading inside a ``` or ~~~ fence is an example, not a section. A fence closes only with a line
+    # that is just a run of its own character, at least as long (CommonMark), so ```` can hold ```.
+    # Indented 4 spaces or more, a fence line is code, not a fence.
+    match($0, /^ ? ? ?(```+|~~~+)/) {
+        mark = substr($0, RSTART, RLENGTH); sub(/^ */, "", mark)
+        if (fence == "") { fence = mark; keep(); next }
+        # mark is the whole leading run of the line, so only whitespace may follow it: "~~~ ~~~" is no closer.
+        c = substr(fence, 1, 1); rest = substr($0, RSTART + RLENGTH)
+        if (substr(mark, 1, 1) == c && length(mark) >= length(fence) && rest ~ /^[ \t]*$/) {
+            fence = ""; keep(); next
+        }
+    }
+    fence != "" { keep(); next }
+    # A heading may be indented up to 3 spaces (CommonMark); any # or ## heading ends the section.
+    /^ ? ? ?##? / {
+        if (found) exit
+        h = $0; sub(/^ */, "", h)
+        # Exactly "## [x.y.z]" or "## [x.y.z] - date"; "## [x.y.z]draft" is another heading.
+        if (h == head || index(h, head " - ") == 1) found = 1
+        next
+    }
+    found { keep() }
+    END { for (i = first; shown && i <= last; i++) print line[i] }
+' CHANGELOG.md

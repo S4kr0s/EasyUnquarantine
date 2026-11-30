@@ -1,0 +1,109 @@
+# Pushing a tag like v1.0.0 builds, signs, notarizes and publishes EasyUnquarantine as a GitHub Release,
+# with appcast.xml as an asset (the Sparkle feed is releases/latest/download/appcast.xml).
+#
+# Secrets live in the protected `release` environment, which only v* tags may use, so branch and
+# PR workflows can never read them:
+#   APPLE_CERTIFICATE           base64 of the Developer ID Application .p12
+#   APPLE_CERTIFICATE_PASSWORD  its password
+#   APPLE_SIGNING_IDENTITY      "Developer ID Application: Name (TEAMID)"
+#   APPLE_API_KEY               App Store Connect API key ID (notarization)
+#   APPLE_API_ISSUER            its issuer ID
+#   APPLE_API_KEY_P8            the .p8 key's contents
+#   SPARKLE_PRIVATE_KEY         EdDSA private key that signs the appcast (shared by the Easy apps)
+# Environment variable: SPARKLE_PUBLIC_KEY (the matching public key, written to SUPublicEDKey).
+# Precondition: every package in Package.resolved (EasyKit too) is public, so SwiftPM resolves it without
+# a token; the preflight job checks this with scripts/check-dependencies.sh.
+# Repository setting: Security → Private vulnerability reporting is on (SECURITY.md and the issue
+# chooser link to it).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # A tag that doesn't match VERSION (or has no notes) fails here, before it can queue for the release
+  # job and displace a valid release waiting there.
+  preflight:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches VERSION
+        run: scripts/release-check.sh "$GITHUB_REF_NAME"
+      - name: Packages resolve without a token
+        run: scripts/check-dependencies.sh
+      # A re-run of a published tag can't publish, so it must not queue and displace a waiting release.
+      - name: Tag is not released yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --silent 2>/dev/null; then
+            echo "::error::$GITHUB_REF_NAME is already released"; exit 1
+          fi
+
+  release:
+    needs: preflight
+    # One release at a time: publish-release.sh compares the build number with the releases already
+    # published, which only holds if no other tag's run publishes in between. GitHub keeps one waiting
+    # run per group, so if two valid tags queue behind a running release, re-run the cancelled one.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    runs-on: macos-15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # CFBundleVersion is the commit count
+
+      - name: Tag matches VERSION
+        run: scripts/release-check.sh "$GITHUB_REF_NAME"
+
+      - name: Import the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password=$(uuidgen)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Write the notary API key
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          umask 077
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Build, sign, notarize
+        env:
+          DEVELOPER_ID: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          NOTARY_KEY: ${{ runner.temp }}/AuthKey.p8
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: ./build.sh --release --require-notarization
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release.sh
+
+      - name: Remove the keychain and key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
