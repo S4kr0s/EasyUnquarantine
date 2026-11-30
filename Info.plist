@@ -6,6 +6,8 @@
     <string>de.sakros.EasyUnquarantine</string>
     <key>CFBundleDisplayName</key>
     <string>EasyUnquarantine</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleName</key>
     <string>EasyUnquarantine</string>
     <key>CFBundleExecutable</key>

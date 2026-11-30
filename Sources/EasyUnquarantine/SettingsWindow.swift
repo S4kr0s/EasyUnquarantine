@@ -3,7 +3,9 @@ import EasyKit
 import SwiftUI
 import UnquarantineCore
 
-/// Settings: the Finder Quick Action. (Updates are added with the release work.)
+/// Settings: the Finder Quick Action, as an EasyKit tile. (Updates are added with the release work.) An AppKit window
+/// rather than a SwiftUI `Settings` scene: the app keeps the AppKit lifecycle so a droplet launch handles its files
+/// before any window exists, and a scene needs the SwiftUI `App` lifecycle.
 @MainActor final class SettingsWindowController {
     private let model: QuickActionModel
     private var window: NSWindow?
@@ -66,22 +68,23 @@ struct SettingsView: View {
     @ObservedObject var model: QuickActionModel
 
     var body: some View {
-        Form {
-            Section(String(localized: "Finder Quick Action")) {
-                HStack(alignment: .top, spacing: EasyTokens.space3) {
-                    VStack(alignment: .leading, spacing: EasyTokens.space1) {
-                        Text(String(localized: "Remove Quarantine")).font(EasyTokens.headline)
-                        Text(String(localized: "Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu."))
-                            .font(EasyTokens.hint).foregroundStyle(EasyTokens.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        status.padding(.top, EasyTokens.space1)
+        VStack(alignment: .leading, spacing: EasyTokens.space2) {
+            Text(String(localized: "Finder Quick Action")).font(EasyTokens.headline).foregroundStyle(EasyTokens.ink)
+            Tile(String(localized: "Remove Quarantine")) {
+                Image(systemName: "contextualmenu.and.cursorarrow").font(.title2).foregroundStyle(EasyTokens.inkSecondary)
+            } detail: {
+                VStack(alignment: .leading, spacing: EasyTokens.space2) {
+                    Text(String(localized: "Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu."))
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        status
+                        Spacer(minLength: EasyTokens.space2)
+                        button
                     }
-                    Spacer(minLength: EasyTokens.space2)
-                    button
                 }
             }
         }
-        .formStyle(.grouped)
+        .padding(EasyTokens.space4)
         .frame(width: 440)
         .fixedSize()
         .onAppear { model.refresh() }

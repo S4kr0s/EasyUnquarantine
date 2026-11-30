@@ -58,8 +58,8 @@ else
     cp "$BIN_DIR/EasyUnquarantine" "$APP/Contents/MacOS/EasyUnquarantine"
 fi
 
-# The UI text and the Quick Action template. (No Bundle.module: it would point at the build folder.)
-cp -R Resources/*.lproj "Resources/Remove Quarantine.workflow" "$APP/Contents/Resources/"
+# The UI text, the icon and the Quick Action template. (No Bundle.module: it would point at the build folder.)
+cp -R Resources/*.lproj Resources/AppIcon.icns "Resources/Remove Quarantine.workflow" "$APP/Contents/Resources/"
 
 PLIST=$APP/Contents/Info.plist
 cp Info.plist "$PLIST"

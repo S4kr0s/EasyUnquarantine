@@ -37,9 +37,14 @@ public enum QuarantineRemover {
     }
 
     /// As `removeReporting(_:)`, only if the path still names the object it named when chosen (`identity`, from
-    /// `AdminRemoval.identity(of:)`); a replaced item is left alone and fails.
+    /// `AdminRemoval.identity(of:)`); a replaced item is left alone and fails. With no identity (the item couldn't
+    /// be looked at when chosen) it fails with the reason it can't be looked at now: there is no object to hand
+    /// the admin retry, which only ever changes the object the user chose.
     public static func removeReporting(_ url: URL, identity: String?) -> (outcome: ItemOutcome, removedSome: Bool) {
-        guard let identity else { return (.failed(ENOENT), false) }
+        guard let identity else {
+            var info = stat()
+            return (.failed(lstat(url.path, &info) == 0 ? ESTALE : errno), false)
+        }
         guard AdminRemoval.identity(of: url) == identity else { return (.failed(ESTALE), false) }
         return removeReporting(url)
     }

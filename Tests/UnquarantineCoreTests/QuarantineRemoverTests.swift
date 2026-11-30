@@ -107,8 +107,19 @@ final class QuarantineRemoverTests: FixtureTestCase {
         let replacement = try file("chosen")
         XCTAssertEqual(QuarantineRemover.removeReporting(replacement, identity: identity).outcome, .failed(ESTALE))
         XCTAssertTrue(isQuarantined(replacement))
+        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, identity: nil).outcome, .failed(ESTALE), "appeared since")
+        try FileManager.default.removeItem(at: replacement)
         XCTAssertEqual(QuarantineRemover.removeReporting(replacement, identity: nil).outcome, .failed(ENOENT))
-        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, identity: AdminRemoval.identity(of: replacement)).outcome, .removed)
+        let replacementAgain = try file("chosen")
+        XCTAssertEqual(QuarantineRemover.removeReporting(replacementAgain, identity: AdminRemoval.identity(of: replacementAgain)).outcome, .removed)
+
+        // An item that can't be looked at when chosen reports why, not that it's missing.
+        let locked = try folder("locked", quarantined: false)
+        let inside = try file("inside", in: locked)
+        chmod(locked, 0o000)
+        defer { chmod(locked, 0o755) }
+        XCTAssertNil(AdminRemoval.identity(of: inside))
+        XCTAssertEqual(QuarantineRemover.removeReporting(inside, identity: nil).outcome, .failed(EACCES))
     }
 
     // 7b. An unreadable subfolder is never reported as done; a vanished entry is a failure.

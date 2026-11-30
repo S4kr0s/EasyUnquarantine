@@ -51,6 +51,7 @@ check "opens any item" '[[ $(plist CFBundleDocumentTypes:0:LSItemContentTypes:0)
 for lang in en de; do
     check "$lang strings" '[[ -s $APP/Resources/$lang.lproj/Localizable.strings ]] && plutil -lint -s "$APP/Resources/$lang.lproj/Localizable.strings"'
 done
+check "icon" '[[ $(plist CFBundleIconFile) == AppIcon && -s $APP/Resources/AppIcon.icns ]]'
 check "Quick Action template" '[[ -f "$APP/Resources/Remove Quarantine.workflow/Contents/document.wflow" && -f "$APP/Resources/Remove Quarantine.workflow/Contents/Info.plist" ]]'
 check "Quick Action only opens the app" 'grep -q "exec /usr/bin/open -b de.sakros.EasyUnquarantine" "$APP/Resources/Remove Quarantine.workflow/Contents/document.wflow"'
 check "signed with hardened runtime and Apple Development, by hash" 'grep -qx "codesign --force --options runtime --sign AAAA build/EasyUnquarantine.app" "$CALLS" && [[ $OUT == *"signed with: Apple Development: Jane Doe (TEAM1)" ]]'

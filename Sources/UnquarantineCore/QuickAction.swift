@@ -99,9 +99,14 @@ public struct QuickAction {
         return nil
     }
 
-    /// The AppleScript-era workflow from this project's first version removed quarantine itself.
+    /// The AppleScript-era workflow from this project's first version removed quarantine itself. Only its own
+    /// body (quickaction.zsh, embedded by the old build.sh) counts: another workflow that runs `xattr` is someone
+    /// else's and is never replaced at launch.
     static func isLegacy(command: String) -> Bool {
-        command.contains("xattr -dr com.apple.quarantine") && !command.contains("de.sakros.EasyUnquarantine")
+        command.hasPrefix(#"# Body of the "Remove Quarantine" Finder Quick Action"#)
+            && command.contains("/usr/bin/xattr -dr com.apple.quarantine")
+            && command.contains(#"with title "Unquarantine""#)
+            && !command.contains("de.sakros.EasyUnquarantine")
     }
 
     public static func flushServices() {

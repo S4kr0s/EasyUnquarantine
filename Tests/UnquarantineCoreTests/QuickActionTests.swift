@@ -47,6 +47,9 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(QuickAction.command(of: template), #"exec /usr/bin/open -b de.sakros.EasyUnquarantine "$@""#)
         XCTAssertTrue(QuickAction.isLegacy(command: QuickAction.command(of: legacyFixture) ?? ""))
         XCTAssertFalse(QuickAction.isLegacy(command: QuickAction.command(of: template) ?? ""))
+        // Someone else's workflow that also runs xattr is not this project's old one.
+        XCTAssertFalse(QuickAction.isLegacy(command: #"for f in "$@"; do /usr/bin/xattr -dr com.apple.quarantine "$f"; done"#))
+        XCTAssertFalse(QuickAction.isLegacy(command: #"echo "xattr -dr com.apple.quarantine""#))
     }
 
     // 7e. Install into (a temp) Services folder, then Remove.
