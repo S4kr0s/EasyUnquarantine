@@ -43,30 +43,41 @@ public struct QuickAction {
     /// Installs the template. A workflow already there (an older one, or someone else's) goes to the Trash, and
     /// only once the new copy is complete. The two are exchanged in one step (`RENAME_SWAP`), so the path always
     /// holds a whole workflow, even if the app stops halfway; a failed copy or Trash leaves the old one in place.
+    /// HFS+ can't exchange: there the old one goes to the Trash first, then the new one is moved in.
     public func install() throws {
         let fm = FileManager.default
         try fm.createDirectory(at: servicesFolder, withIntermediateDirectories: true)
+        trashLeftovers()
         // A hidden folder next to it: not picked up as a Quick Action, on the same volume for the swap, and the old
         // workflow keeps its name on the way to the Trash.
-        let stage = servicesFolder.appendingPathComponent(".EasyUnquarantine-\(UUID().uuidString)", isDirectory: true)
+        let stage = servicesFolder.appendingPathComponent("\(Self.stagePrefix)\(UUID().uuidString)", isDirectory: true)
         let staged = stage.appendingPathComponent(Self.workflowName, isDirectory: true)
         var stagedIsOld = false
         do {
             try fm.createDirectory(at: stage, withIntermediateDirectories: false)
             try fm.copyItem(at: template, to: staged)
-            if occupied {
-                try Self.swap(staged, installedURL)
-                stagedIsOld = true
-                do { try discard(staged) } catch {
-                    try Self.swap(staged, installedURL)
-                    stagedIsOld = false
-                    throw error
-                }
-            } else {
+            if !occupied {
                 try fm.moveItem(at: staged, to: installedURL)
+            } else {
+                do {
+                    try exchange(staged, installedURL)
+                    stagedIsOld = true
+                } catch let error as POSIXError where error.code == .ENOTSUP {
+                    try discard(installedURL)
+                    try fm.moveItem(at: staged, to: installedURL)
+                }
+                if stagedIsOld {
+                    do { try discard(staged) } catch {
+                        try exchange(staged, installedURL)
+                        stagedIsOld = false
+                        throw error
+                    }
+                    stagedIsOld = false
+                }
             }
         } catch {
-            // Never delete the old workflow: if it couldn't be swapped back it stays in the hidden folder.
+            // Never delete the old workflow: if it couldn't be swapped back it stays in the hidden folder, and the
+            // next install or launch puts it in the Trash.
             if !stagedIsOld { try? fm.removeItem(at: stage) }
             throw error
         }
@@ -74,8 +85,26 @@ public struct QuickAction {
         refresh()
     }
 
+    static let stagePrefix = ".EasyUnquarantine-"
+
+    /// Exchanges two items in one step. Tests replace it to act like HFS+.
+    var exchange: (URL, URL) throws -> Void = QuickAction.swap
+
     static func swap(_ a: URL, _ b: URL) throws {
         guard renamex_np(a.path, b.path, UInt32(RENAME_SWAP)) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+
+    /// A workflow left in a staging folder by an install that stopped between the exchange and the Trash goes to
+    /// the Trash now; the folder is removed only once it is empty, so nothing is ever deleted.
+    public func trashLeftovers() {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: servicesFolder.path) else { return }
+        for name in names where name.hasPrefix(Self.stagePrefix) {
+            let stage = servicesFolder.appendingPathComponent(name, isDirectory: true)
+            let left = stage.appendingPathComponent(Self.workflowName, isDirectory: true)
+            if (try? fm.attributesOfItem(atPath: left.path)) != nil { try? discard(left) }
+            rmdir(stage.path)
+        }
     }
 
     /// Moves the installed workflow to the Trash, only when it is this app's (checked now, not when Settings
@@ -170,6 +199,7 @@ public struct LegacyCleanup {
     /// Replaces the legacy Quick Action. Returns true when it did. Leaves any other workflow alone.
     @discardableResult
     public func replaceLegacyQuickAction() throws -> Bool {
+        quickAction.trashLeftovers()
         guard quickAction.state == .legacy else { return false }
         try quickAction.install()
         return true

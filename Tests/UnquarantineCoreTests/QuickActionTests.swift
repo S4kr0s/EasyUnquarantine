@@ -162,7 +162,9 @@ final class QuickActionTests: FixtureTestCase {
         try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
         var failing = quickAction
+        var trashTried = false
         failing.discard = { url in
+            trashTried = true
             XCTAssertEqual(url.lastPathComponent, QuickAction.workflowName, "the old workflow keeps its name")
             XCTAssertTrue(QuickAction.isLegacy(command: QuickAction.command(of: url) ?? ""))
             XCTAssertEqual(QuickAction.command(of: self.quickAction.installedURL), QuickAction.command(of: self.template),
@@ -171,8 +173,35 @@ final class QuickActionTests: FixtureTestCase {
         }
         failing.refresh = { XCTFail("nothing changed") }
         XCTAssertThrowsError(try failing.install())
+        XCTAssertTrue(trashTried, "the exchange happened and was rolled back")
         XCTAssertEqual(quickAction.state, .legacy)
         XCTAssertEqual(servicesContents, [QuickAction.workflowName], "no staging folder left behind")
+    }
+
+    // HFS+ can't exchange two items: the old workflow goes to the Trash first, then the new one moves in.
+    func testInstallWithoutExchange() throws {
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        var hfs = quickAction
+        hfs.exchange = { _, _ in throw POSIXError(.ENOTSUP) }
+        try hfs.install()
+        XCTAssertEqual(quickAction.state, .installed)
+        XCTAssertEqual(trashed.count, 1)
+        XCTAssertTrue(QuickAction.isLegacy(command: QuickAction.command(of: trashed[0]) ?? ""))
+        XCTAssertEqual(servicesContents, [QuickAction.workflowName])
+    }
+
+    // An install stopped between the exchange and the Trash: the old workflow is put in the Trash at the next launch.
+    func testLeftoverFromAStoppedInstallGoesToTheTrash() throws {
+        try quickAction.install()
+        let stage = services.appendingPathComponent(".EasyUnquarantine-stopped", isDirectory: true)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
+        try FileManager.default.copyItem(at: legacyFixture, to: stage.appendingPathComponent(QuickAction.workflowName))
+        let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+        XCTAssertFalse(try cleanup.replaceLegacyQuickAction(), "ours is installed")
+        XCTAssertEqual(trashed.count, 1)
+        XCTAssertTrue(QuickAction.isLegacy(command: QuickAction.command(of: trashed[0]) ?? ""))
+        XCTAssertEqual(servicesContents, [QuickAction.workflowName])
     }
 
     // 7f. The AppleScript version's workflow is replaced at launch whatever the user answers to the offer.
