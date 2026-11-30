@@ -54,6 +54,9 @@ VERSION=$(<VERSION)
 [[ -n ${VERSION_OVERRIDE:-} ]] && VERSION=$VERSION_OVERRIDE
 [[ $MODE == release && -n ${VERSION_OVERRIDE:-} ]] && die "VERSION_OVERRIDE is for local tests, not --release"
 [[ $VERSION =~ '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ]] || die "VERSION must be MAJOR.MINOR.PATCH, got '$VERSION'"
+# A shallow clone's commit count is not the build number (CI checks out with fetch-depth: 0).
+[[ $MODE == release && -z ${BUILD_NUMBER:-} && $(git rev-parse --is-shallow-repository 2>/dev/null) == true ]] \
+    && die "this is a shallow clone; a release's build number is the full commit count (git fetch --unshallow)"
 if [[ -n ${BUILD_NUMBER:-} ]]; then
     BUILD=$BUILD_NUMBER
 else
@@ -174,6 +177,7 @@ else
     fi
     cp "$BIN_DIR/EasyUnquarantine" "$APP/Contents/MacOS/EasyUnquarantine"
 fi
+[[ -z ${BIN_DIR:-} && -n ${EASYUNQUARANTINE_PREBUILT_BINARY:-} ]] && BIN_DIR=${EASYUNQUARANTINE_PREBUILT_BINARY:h}
 SPARKLE_FRAMEWORK=${SPARKLE_FRAMEWORK:-${BIN_DIR:-}/Sparkle.framework}
 # Fail before signing when the private key would sign an appcast the app's SUPublicEDKey rejects. It runs
 # right after `swift build`, which fetches Sparkle's tools on a clean checkout:

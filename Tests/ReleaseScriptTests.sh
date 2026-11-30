@@ -356,6 +356,14 @@ ARGS="--release" run $RELEASE_ENV VERSION_OVERRIDE=1.0.1
 check "VERSION_OVERRIDE exit 1" test $STATUS -ne 0
 check "nothing built" test ! -e "$CHECKOUT/build"
 
+TEST="a release from a shallow clone is refused"
+new_checkout relshallow
+(cd "$CHECKOUT" && git init -q && git add -A && git commit -qm 1 && git rev-parse HEAD > .git/shallow)
+ARGS="--release" run SPARKLE_PUBLIC_KEY=$PUB CODESIGN_IDENTITIES="$ONE_ID"
+check "exit 1" test $STATUS -ne 0
+check "says why" contains "$OUTPUT" "this is a shallow clone"
+check "nothing built" test ! -e "$CHECKOUT/build"
+
 TEST="dev build: no feed, Sparkle embedded ad hoc"
 new_checkout devsparkle
 ARGS="" run CODESIGN_IDENTITIES="" BUILD_NUMBER=3
@@ -773,6 +781,11 @@ check "notes: a two-line Setext heading ends an empty section" test -z "$OUTPUT"
 print -r -- $'# Changelog\n\n## [2.3.4]\n- Run:\n\n    make\n---\n- More.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: --- after an indented code block is a rule" test "$OUTPUT" = $'- Run:\n\n    make\n---\n- More.'
+print -r -- $'# Changelog\n\n## [2.3.4] ##  \n- Closed.\n\n## [2.3.3]   \n- Older.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: closing #s and trailing spaces on the heading" test "$OUTPUT" = "- Closed."
+run scripts/release-notes.sh 2.3.3
+check "notes: trailing spaces on an undated heading" test "$OUTPUT" = "- Older."
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."

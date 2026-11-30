@@ -47,10 +47,10 @@ public struct UpdaterLaunch: Equatable {
         if !didFinishLaunching { isDroplet = true }
     }
 
-    /// Launch finished. Returns whether this is a normal launch (show the window).
+    /// Launch finished. Returns whether this is a normal launch (show the window). It starts nothing: the
+    /// updater waits for the window or Settings, so an alert shown at launch comes and goes before Sparkle.
     public func launchFinished() -> Bool {
         didFinishLaunching = true
-        startUpdater(on: .launchFinished(droplet: isDroplet))
         return !isDroplet
     }
 

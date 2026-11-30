@@ -34,7 +34,7 @@ awk -v head="## [$VERSION]" '
     /^ ? ? ?##?([ \t]|$)/ {
         if (found) exit
         # Spaces or tabs may follow the #s: compare as "## [x.y.z]".
-        h = $0; sub(/^ */, "", h); if (h ~ /^##[ \t]/) { sub(/^##[ \t]+/, "", h); h = "## " h }
+        h = $0; sub(/^ */, "", h); sub(/[ \t]+#+[ \t]*$/, "", h); sub(/[ \t]+$/, "", h); if (h ~ /^##[ \t]/) { sub(/^##[ \t]+/, "", h); h = "## " h }
         # Exactly "## [x.y.z]" or "## [x.y.z] - date"; "## [x.y.z]draft" is another heading.
         if (h == head || index(h, head " - ") == 1) found = 1
         next

@@ -50,6 +50,7 @@ final class UpdaterLaunchTests: XCTestCase {
         var started: [Int] = []
         app.onUpdaterStart = { started.append($0) }
         XCTAssertTrue(app.launchFinished())
+        XCTAssertNil(app.updater, "nothing starts before the window or Settings opens")
         app.userInteracted()
         app.userInteracted()
         app.filesOpened()
