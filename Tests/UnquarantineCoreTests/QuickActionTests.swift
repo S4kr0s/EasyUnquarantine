@@ -194,14 +194,25 @@ final class QuickActionTests: FixtureTestCase {
     // An install stopped between the exchange and the Trash: the old workflow is put in the Trash at the next launch.
     func testLeftoverFromAStoppedInstallGoesToTheTrash() throws {
         try quickAction.install()
-        let stage = services.appendingPathComponent(".EasyUnquarantine-stopped", isDirectory: true)
+        let stage = services.appendingPathComponent(".EasyUnquarantine-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
         try FileManager.default.copyItem(at: legacyFixture, to: stage.appendingPathComponent(QuickAction.workflowName))
         let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+        // A symlink with a stage name, and a folder not named as install names them, are never touched.
+        let archive = try folder("archive", quarantined: false)
+        try FileManager.default.copyItem(at: legacyFixture, to: archive.appendingPathComponent(QuickAction.workflowName))
+        try FileManager.default.createSymbolicLink(at: services.appendingPathComponent(".EasyUnquarantine-\(UUID().uuidString)"),
+                                                   withDestinationURL: archive)
+        let backup = services.appendingPathComponent(".EasyUnquarantine-backup", isDirectory: true)
+        try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: false)
+        try FileManager.default.copyItem(at: legacyFixture, to: backup.appendingPathComponent(QuickAction.workflowName))
         XCTAssertFalse(try cleanup.replaceLegacyQuickAction(), "ours is installed")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: archive.appendingPathComponent(QuickAction.workflowName).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backup.appendingPathComponent(QuickAction.workflowName).path))
         XCTAssertEqual(trashed.count, 1)
         XCTAssertTrue(QuickAction.isLegacy(command: QuickAction.command(of: trashed[0]) ?? ""))
-        XCTAssertEqual(servicesContents, [QuickAction.workflowName])
+        XCTAssertEqual(servicesContents.filter { !$0.hasPrefix(".EasyUnquarantine-") }, [QuickAction.workflowName])
+        XCTAssertEqual(servicesContents.count, 3, "the staging folder is gone; the symlink and the backup stay")
     }
 
     // 7f. The AppleScript version's workflow is replaced at launch whatever the user answers to the offer.
@@ -255,8 +266,9 @@ final class QuickActionTests: FixtureTestCase {
     }
 
     // The old workflow with its action disabled in Automator runs nothing; replacing it would turn removal back on.
+    // Automator reads the flag inside `action`; one next to it changes nothing, so that workflow is still the old one.
     func testLegacyWorkflowWithDisabledActionIsLeftAlone() throws {
-        for inner in [false, true] {
+        for inner in [true, false] {
             try? FileManager.default.removeItem(at: quickAction.installedURL)
             try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
@@ -272,11 +284,22 @@ final class QuickActionTests: FixtureTestCase {
             }
             plist["actions"] = actions
             try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: wflow)
-            XCTAssertEqual(quickAction.state, .other)
-            let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
-            XCTAssertFalse(try cleanup.replaceLegacyQuickAction())
+            XCTAssertEqual(quickAction.state, inner ? .other : .legacy)
         }
-        XCTAssertEqual(trashed, [])
+        let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+        XCTAssertTrue(try cleanup.replaceLegacyQuickAction(), "the flag outside `action` doesn't disable it")
+        try FileManager.default.removeItem(at: quickAction.installedURL)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        let wflow = quickAction.installedURL.appendingPathComponent("Contents/document.wflow")
+        var plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: wflow), format: nil) as! [String: Any]
+        var actions = plist["actions"] as! [[String: Any]]
+        var action = actions[0]["action"] as! [String: Any]
+        action["Disabled"] = true
+        actions[0]["action"] = action; plist["actions"] = actions
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: wflow)
+        let trashedBefore = trashed.count
+        XCTAssertFalse(try cleanup.replaceLegacyQuickAction())
+        XCTAssertEqual(trashed.count, trashedBefore, "a disabled one is left alone")
     }
 
     // The old workflow set to receive only folders in Automator is theirs now too.

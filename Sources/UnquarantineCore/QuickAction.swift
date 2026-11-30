@@ -95,12 +95,16 @@ public struct QuickAction {
     }
 
     /// A workflow left in a staging folder by an install that stopped between the exchange and the Trash goes to
-    /// the Trash now; the folder is removed only once it is empty, so nothing is ever deleted.
+    /// the Trash now; the folder is removed only once it is empty, so nothing is ever deleted. Only folders named
+    /// as `install` names them (the prefix and a UUID) count.
     public func trashLeftovers() {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: servicesFolder.path) else { return }
-        for name in names where name.hasPrefix(Self.stagePrefix) {
+        for name in names where name.hasPrefix(Self.stagePrefix) && UUID(uuidString: String(name.dropFirst(Self.stagePrefix.count))) != nil {
             let stage = servicesFolder.appendingPathComponent(name, isDirectory: true)
+            // Only a real folder this app made: a symlink with that name is never followed.
+            var info = stat()
+            guard lstat(stage.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { continue }
             let left = stage.appendingPathComponent(Self.workflowName, isDirectory: true)
             if (try? fm.attributesOfItem(atPath: left.path)) != nil { try? discard(left) }
             rmdir(stage.path)
@@ -141,20 +145,18 @@ public struct QuickAction {
 
     /// The parameters of a workflow's "Run Shell Script" action, when that is its only action: ours and the old
     /// one have exactly one, so a workflow with more actions was changed by someone and is never ours or legacy.
-    /// An action disabled in Automator (its `Disabled` flag) doesn't run, so that workflow was changed too.
+    /// An action disabled in Automator (the `Disabled` flag Automator reads, inside `action`) doesn't run, so that workflow was changed too.
     static func parameters(of workflow: URL) -> [String: Any]? {
         let url = workflow.appendingPathComponent("Contents/document.wflow")
         guard let data = try? Data(contentsOf: url),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let actions = plist["actions"] as? [[String: Any]], actions.count == 1,
               let inner = actions[0]["action"] as? [String: Any],
-              !isDisabled(actions[0]), !isDisabled(inner),
+              (inner["Disabled"] as? Bool) != true,
               let parameters = inner["ActionParameters"] as? [String: Any],
               parameters["COMMAND_STRING"] is String else { return nil }
         return parameters
     }
-
-    private static func isDisabled(_ entry: [String: Any]) -> Bool { (entry["Disabled"] as? Bool) ?? false }
 
     /// SHA-256 of the AppleScript-era workflow's shell body: quickaction.zsh from this project's first version,
     /// which its build.sh embedded with `$(cat quickaction.zsh)` (trailing newlines dropped). There was one.
