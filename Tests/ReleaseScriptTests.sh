@@ -622,7 +622,7 @@ new_checkout releasebundle
 ARGS="--release" run $RELEASE_ENV NOTARY_PROFILE=prof SPARKLE_PUBLIC_KEY=$PAIR_PUB SPARKLE_PRIVATE_KEY=$PAIR_PRIV
 check "exit 0" test $STATUS -eq 0
 check "Quick Action template" test -f "$CHECKOUT/build/EasyUnquarantine.app/Contents/Resources/Remove Quarantine.workflow/Contents/document.wflow"
-check "short version from VERSION" test "$(plist CFBundleShortVersionString)" = "$(<$REPO/VERSION)"
+check "short version from VERSION" test "$(plist CFBundleShortVersionString)" = "$(<$CHECKOUT/VERSION)"
 check "SUFeedURL read back" test "$(plist SUFeedURL)" = https://github.com/S4kr0s/EasyUnquarantine/releases/latest/download/appcast.xml
 check "SUPublicEDKey read back" test "$(plist SUPublicEDKey)" = $PAIR_PUB
 ZIPPED=$(unzip -p "$CHECKOUT/build/release/EasyUnquarantine-1.0.0.zip" EasyUnquarantine.app/Contents/Info.plist | plutil -extract CFBundleVersion raw -o - - 2>/dev/null)
@@ -770,6 +770,9 @@ check "notes: --- under a list item or a blank line is a rule" test "$OUTPUT" = 
 print -r -- $'# Changelog\n\n## [2.3.4]\n\nOlder\nreleases\n=======\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a two-line Setext heading ends an empty section" test -z "$OUTPUT"
+print -r -- $'# Changelog\n\n## [2.3.4]\n- Run:\n\n    make\n---\n- More.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: --- after an indented code block is a rule" test "$OUTPUT" = $'- Run:\n\n    make\n---\n- More.'
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."

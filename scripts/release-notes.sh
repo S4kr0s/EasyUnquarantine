@@ -7,6 +7,8 @@ cd "${0:A:h:h}"
 VERSION=${1:?usage: release-notes.sh <version>}
 awk -v head="## [$VERSION]" '
     # Notes that are only hidden HTML comments are no notes (shown stays 0).
+    # Is line i part of an indented code block (indented 4+ columns, back to a blank line)?
+    function code(i) { while (i >= 1 && line[i] ~ /^(    |\t)/) i--; return i < 1 || line[i] !~ /[^[:space:]]/ }
     function keep(hidden) { if (found) { line[++n] = $0; hid[n] = hidden } }
     # A heading inside an HTML comment block (a line starting with <!--, up to the line with -->) is a
     # hidden draft, not a section; fences there are not fences. An inline <!-- hides no heading.
@@ -38,9 +40,10 @@ awk -v head="## [$VERSION]" '
         next
     }
     # A Setext heading (a paragraph underlined with = or -) ends the section too; its whole paragraph
-    # (every line back to a blank, hidden, list or fence line) is the heading, not notes. Under a list item, a fence or a blank line, --- is a rule, not an underline.
+    # (every line back to a blank, hidden, list or fence line) is the heading, not notes. A line indented
+    # 4+ columns after a blank is indented code, never a paragraph: --- under it is a rule. Under a list item, a fence or a blank line, --- is a rule, not an underline.
     found && n && /^ ? ? ?(=+|-+)[ \t]*$/ && line[n] ~ /[^[:space:]]/ && !hid[n] &&
-        line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ && line[n] !~ /^ ? ? ?(```|~~~)/ {
+        line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ && line[n] !~ /^ ? ? ?(```|~~~)/ && !(line[n] ~ /^(    |\t)/ && code(n)) {
         while (n && line[n] ~ /[^[:space:]]/ && !hid[n] && line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ &&
                line[n] !~ /^ ? ? ?(```|~~~)/) n--
         exit
