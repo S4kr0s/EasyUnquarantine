@@ -6,9 +6,11 @@ the first removal.
 
 ## How removal works
 
-1. As you: the app clears the attribute from each item and everything inside it (`removexattr` with
-   `XATTR_NOFOLLOW`). Symbolic links are never followed, so a link inside a folder can't make it change a
-   file outside the folder.
+1. As you: the app clears the attribute from each item and everything inside it. Everything below the chosen
+   item is reached from its folder's open file descriptor (`openat` with `O_NOFOLLOW`, then `fremovexattr`), not
+   by path, so a link inside a folder, or a subfolder swapped for a link during the walk, can't make it change a
+   file outside the folder. A link loses its own attribute; its target keeps its own. A file you can't open
+   (no read access) goes to the admin retry, and device files are left alone.
 2. Items you don't own (for example an app another user installed in /Applications) are retried with one
    standard macOS administrator prompt (`do shell script … with administrator privileges`).
    - The shell script that runs as root is a constant. File names never become part of it: the selected

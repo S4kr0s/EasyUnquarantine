@@ -59,7 +59,10 @@ public enum QuarantineRemover {
         removeReporting(url, beforeLstat: beforeLstat).outcome
     }
 
-    /// `beforeLstat` runs between reading a folder entry and looking at it (tests remove entries there).
+    /// `beforeLstat` runs between reading a folder entry and looking at it (tests change entries there).
+    ///
+    /// Below the chosen item, every entry is reached from its folder's file descriptor (`openat`, never following a
+    /// symlink), not by its path: a folder swapped for a symlink during the walk can't lead outside the item.
     static func removeReporting(_ url: URL, beforeLstat: (String) -> Void) -> (outcome: ItemOutcome, removedSome: Bool) {
         let path = url.path
         var info = stat()
@@ -69,23 +72,23 @@ public enum QuarantineRemover {
         var needsAdmin = false
         var failure: Int32?
 
-        func handle(_ entry: String) {
-            switch removeAttribute(at: entry) {
+        func handle(_ result: AttributeResult) {
+            switch result {
             case .removed: sawQuarantine = true
             case .absent: break
             case .denied: needsAdmin = true
             case .error(let code): failure = failure ?? code
             }
         }
+        func error(_ code: Int32) {
+            if code == EACCES || code == EPERM { needsAdmin = true } else { failure = failure ?? code }
+        }
 
-        handle(path)
+        handle(removeAttribute(at: path))
         if (info.st_mode & S_IFMT) == S_IFDIR {
-            for result in walk(path, beforeLstat: beforeLstat) {
-                switch result {
-                case .entry(let entry): handle(entry)
-                case .error(let code):
-                    if code == EACCES || code == EPERM { needsAdmin = true } else { failure = failure ?? code }
-                }
+            let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            if fd < 0 { error(errno) } else {
+                walk(folder: fd, path: path, beforeLstat: beforeLstat, handle: handle, error: error)
             }
         }
 
@@ -97,7 +100,11 @@ public enum QuarantineRemover {
     enum AttributeResult: Equatable { case removed, absent, denied, error(Int32) }
 
     static func removeAttribute(at path: String) -> AttributeResult {
-        if removexattr(path, quarantineAttribute, XATTR_NOFOLLOW) == 0 { return .removed }
+        result(removexattr(path, quarantineAttribute, XATTR_NOFOLLOW))
+    }
+
+    private static func result(_ status: Int32) -> AttributeResult {
+        if status == 0 { return .removed }
         switch errno {
         case ENOATTR: return .absent
         case EACCES, EPERM: return .denied
@@ -105,34 +112,54 @@ public enum QuarantineRemover {
         }
     }
 
-    enum WalkResult { case entry(String), error(Int32) }
+    /// Removes the attribute from every entry below the folder open at `folder` (closed when done), depth first.
+    /// Names are read and the folder's listing closed before descending, so one descriptor is open per level.
+    private static func walk(folder: Int32, path: String, beforeLstat: (String) -> Void,
+                             handle: (AttributeResult) -> Void, error: (Int32) -> Void) {
+        defer { close(folder) }
+        let listing = dup(folder)
+        guard listing >= 0, let dir = fdopendir(listing) else {
+            let code = errno
+            if listing >= 0 { close(listing) }
+            return error(code)
+        }
+        var names: [String] = []
+        while true {
+            errno = 0
+            guard let entry = readdir(dir) else {
+                if errno != 0 { error(errno) }
+                break
+            }
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { raw in
+                String(decoding: raw.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
+            }
+            if name != "." && name != ".." { names.append(name) }
+        }
+        closedir(dir)
 
-    /// Every entry below `root` (not `root` itself), without following symlinks. Unreadable
-    /// folders and entries that vanish mid-walk are reported as errors, never skipped silently.
-    static func walk(_ root: String, beforeLstat: (String) -> Void = { _ in }) -> [WalkResult] {
-        var results: [WalkResult] = []
-        var pending = [root]
-        while let folder = pending.popLast() {
-            guard let dir = opendir(folder) else { results.append(.error(errno)); continue }
-            defer { closedir(dir) }
-            while true {
-                errno = 0
-                guard let entry = readdir(dir) else {
-                    if errno != 0 { results.append(.error(errno)) }
-                    break
-                }
-                let name = withUnsafeBytes(of: entry.pointee.d_name) { raw in
-                    String(decoding: raw.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
-                }
-                if name == "." || name == ".." { continue }
-                let child = folder.hasSuffix("/") ? folder + name : folder + "/" + name
-                beforeLstat(child)
-                var info = stat()
-                guard lstat(child, &info) == 0 else { results.append(.error(errno)); continue }
-                results.append(.entry(child))
-                if (info.st_mode & S_IFMT) == S_IFDIR { pending.append(child) }
+        for name in names {
+            let child = path.hasSuffix("/") ? path + name : path + "/" + name
+            beforeLstat(child)
+            var info = stat()
+            guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { error(errno); continue }
+            switch info.st_mode & S_IFMT {
+            case S_IFDIR:
+                let fd = openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+                guard fd >= 0 else { error(errno); continue }
+                handle(result(fremovexattr(fd, quarantineAttribute, 0)))
+                walk(folder: fd, path: child, beforeLstat: beforeLstat, handle: handle, error: error)
+            case S_IFCHR, S_IFBLK:
+                // Opening a device can have side effects; the admin retry leaves them alone too (Gatekeeper never
+                // checks them). Unchanged, so not reported as done.
+                error(ENOTSUP)
+            default:
+                // O_EVTONLY: no read access asked for; O_SYMLINK opens a link itself; O_NONBLOCK: a FIFO never waits.
+                let flags = (info.st_mode & S_IFMT) == S_IFLNK ? O_EVTONLY | O_SYMLINK : O_EVTONLY | O_NOFOLLOW | O_NONBLOCK
+                let fd = openat(folder, name, flags)
+                guard fd >= 0 else { error(errno); continue }
+                handle(result(fremovexattr(fd, quarantineAttribute, 0)))
+                close(fd)
             }
         }
-        return results
     }
 }

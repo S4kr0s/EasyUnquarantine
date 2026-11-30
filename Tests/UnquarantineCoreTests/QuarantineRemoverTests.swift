@@ -165,4 +165,42 @@ final class QuarantineRemoverTests: FixtureTestCase {
         })
         XCTAssertEqual(outcome, .failed(ENOENT))
     }
+
+    // A subfolder swapped for a symlink during the walk never leads outside the chosen item: entries are reached
+    // from the folder descriptor, not by path.
+    func testSwappedSubfolderIsNotFollowed() throws {
+        let outside = try folder("outside", quarantined: false)
+        let outsideA = try file("a", in: outside), outsideB = try file("b", in: outside)
+        let chosen = try folder("chosen", quarantined: false)
+        let sub = try folder("sub", in: chosen)
+        try file("a", in: sub); try file("b", in: sub)
+        let moved = root.appendingPathComponent("moved")
+        var swapped = false
+        let outcome = QuarantineRemover.remove(chosen, beforeLstat: { path in
+            guard !swapped, path.hasPrefix(sub.path + "/") else { return }
+            swapped = true
+            XCTAssertEqual(rename(sub.path, moved.path), 0)
+            XCTAssertEqual(symlink(outside.path, sub.path), 0)
+        })
+        XCTAssertTrue(swapped)
+        XCTAssertEqual(outcome, .removed)
+        XCTAssertTrue(isQuarantined(outsideA), "never reached through the symlink")
+        XCTAssertTrue(isQuarantined(outsideB))
+        XCTAssertFalse(isQuarantined(moved.appendingPathComponent("a")), "the chosen folder's own entries, wherever they went")
+        XCTAssertFalse(isQuarantined(moved.appendingPathComponent("b")))
+    }
+
+    // A FIFO inside is changed without waiting for a writer; a file the user can't read goes to the admin retry.
+    func testFIFOAndUnreadableFileInside() throws {
+        let chosen = try folder("special", quarantined: false)
+        let fifo = chosen.appendingPathComponent("fifo")
+        XCTAssertEqual(mkfifo(fifo.path, 0o600), 0)
+        try quarantine(fifo)
+        XCTAssertEqual(QuarantineRemover.remove(chosen), .removed)
+        XCTAssertFalse(isQuarantined(fifo))
+        let locked = try file("locked", in: chosen)
+        chmod(locked, 0o000)
+        defer { chmod(locked, 0o644) }
+        XCTAssertEqual(QuarantineRemover.remove(chosen), .needsAdmin)
+    }
 }
