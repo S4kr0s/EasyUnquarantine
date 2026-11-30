@@ -9,7 +9,7 @@ import UnquarantineCore
     let model = AppModel()
     private lazy var removal = RemovalController(model: model)
     private lazy var mainWindow = MainWindowController(model: model, choose: { [unowned self] in choose() },
-                                                       drop: { [unowned self] in open($0) })
+                                                       drop: { [unowned self] in process($0) })
     private lazy var settingsWindow = SettingsWindowController(quickAction: quickAction)
     private var didFinishLaunching = false
     /// Launched only for items: quit once every batch has been reported.
@@ -59,15 +59,19 @@ import UnquarantineCore
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     /// One drop can arrive as several open calls; they become one batch (one warning check, one summary).
-    private lazy var collector: OpenCollector = OpenCollector { [unowned self] urls in
+    /// Only open requests from outside (Finder, the Dock, the Quick Action) are collected; a window drop or a
+    /// choice in the panel is one batch already and never mixes with them.
+    private lazy var collector: OpenCollector = OpenCollector { [unowned self] urls in process(urls) }
+
+    func open(_ urls: [URL]) {
+        collector.add(urls)
+    }
+
+    private func process(_ urls: [URL]) {
         removal.enqueue(urls) { [weak self] in
             guard let self, droplet, removal.isIdle, !collector.isCollecting else { return }
             NSApp.terminate(nil)
         }
-    }
-
-    func open(_ urls: [URL]) {
-        collector.add(urls)
     }
 
     @objc func choose() {
@@ -80,7 +84,7 @@ import UnquarantineCore
         panel.prompt = String(localized: "Remove Quarantine")
         panel.message = String(localized: "Choose the items to remove from quarantine.")
         NSApp.activate()
-        if panel.runModal() == .OK { open(panel.urls) }
+        if panel.runModal() == .OK { process(panel.urls) }
     }
 
     @objc func showMainWindow() {

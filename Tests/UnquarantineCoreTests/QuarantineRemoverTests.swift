@@ -99,6 +99,18 @@ final class QuarantineRemoverTests: FixtureTestCase {
         XCTAssertEqual(QuarantineRemover.remove(readOnlyFile), .needsAdmin)
     }
 
+    // The first pass changes only the object that was chosen: a path replaced since then is left alone.
+    func testFirstPassChecksIdentity() throws {
+        let chosen = try file("chosen")
+        let identity = AdminRemoval.identity(of: chosen)
+        try FileManager.default.removeItem(at: chosen)
+        let replacement = try file("chosen")
+        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, identity: identity).outcome, .failed(ESTALE))
+        XCTAssertTrue(isQuarantined(replacement))
+        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, identity: nil).outcome, .failed(ENOENT))
+        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, identity: AdminRemoval.identity(of: replacement)).outcome, .removed)
+    }
+
     // 7b. An unreadable subfolder is never reported as done; a vanished entry is a failure.
     func testTraversalErrors() throws {
         let outer = try folder("outer", quarantined: false)

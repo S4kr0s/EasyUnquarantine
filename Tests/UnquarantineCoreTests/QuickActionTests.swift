@@ -95,6 +95,19 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(quickAction.state, .other)
     }
 
+    // A service that no longer takes files isn't offered for them in Finder.
+    func testChangedServiceIsNotInstalled() throws {
+        try quickAction.install()
+        let url = quickAction.installedURL.appendingPathComponent("Contents/Info.plist")
+        var plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as! [String: Any]
+        var services = plist["NSServices"] as! [[String: Any]]
+        services[0]["NSSendTypes"] = ["public.utf8-plain-text"]
+        services[0].removeValue(forKey: "NSSendFileTypes")
+        plist["NSServices"] = services
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
+        XCTAssertEqual(quickAction.state, .other)
+    }
+
     // Remove checks the workflow again: one put there since Settings looked is left alone.
     func testRemoveLeavesSomeoneElsesWorkflow() throws {
         try quickAction.install()

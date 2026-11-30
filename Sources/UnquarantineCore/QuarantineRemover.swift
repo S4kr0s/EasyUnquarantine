@@ -36,6 +36,14 @@ public enum QuarantineRemover {
         removeReporting(url, beforeLstat: { _ in })
     }
 
+    /// As `removeReporting(_:)`, only if the path still names the object it named when chosen (`identity`, from
+    /// `AdminRemoval.identity(of:)`); a replaced item is left alone and fails.
+    public static func removeReporting(_ url: URL, identity: String?) -> (outcome: ItemOutcome, removedSome: Bool) {
+        guard let identity else { return (.failed(ENOENT), false) }
+        guard AdminRemoval.identity(of: url) == identity else { return (.failed(ESTALE), false) }
+        return removeReporting(url)
+    }
+
     static func remove(_ url: URL, beforeLstat: (String) -> Void) -> ItemOutcome {
         removeReporting(url, beforeLstat: beforeLstat).outcome
     }

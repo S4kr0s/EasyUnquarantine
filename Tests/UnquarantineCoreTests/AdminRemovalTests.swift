@@ -88,8 +88,8 @@ final class AdminRemovalTests: FixtureTestCase {
             case readOnly: XCTAssertEqual(outcome, .failed(0), "a 0444 file fails without root")
             case missing: XCTAssertEqual(outcome, .failed(ENOENT))
             case clean: XCTAssertEqual(outcome, .notQuarantined, "nothing was removed, so it isn't reported as removed")
-            // Root never opens a FIFO, so there was nothing it could remove.
-            case fifo: XCTAssertEqual(outcome, .notQuarantined)
+            // Root never opens a FIFO, so its attribute stays and the item isn't done.
+            case fifo: XCTAssertEqual(outcome, .failed(0))
             default: XCTAssertEqual(outcome, .removed, url.lastPathComponent)
             }
         }

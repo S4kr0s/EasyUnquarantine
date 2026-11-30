@@ -30,8 +30,8 @@ import UnquarantineCore
     /// `finished` runs after this batch's report is visible (or the warning was cancelled).
     func enqueue(_ urls: [URL], finished: @escaping () -> Void) {
         pending += 1
-        // Which object each path names now, as it arrives: the admin retry changes only that object, even if
-        // the path is swapped while the warning or an earlier batch is still open.
+        // Which object each path names now, as it arrives: both passes change only that object, even if the
+        // path is swapped while the warning or an earlier batch is still open.
         let identities = urls.map(AdminRemoval.identity)
         let previous = tail
         tail = Task { [self] in
@@ -47,7 +47,9 @@ import UnquarantineCore
         model.activity = .working
         defer { model.activity = nil }
 
-        let firstPass = await Task.detached(priority: .userInitiated) { urls.map(QuarantineRemover.removeReporting) }.value
+        let firstPass = await Task.detached(priority: .userInitiated) {
+            zip(urls, identities).map { QuarantineRemover.removeReporting($0, identity: $1) }
+        }.value
         var outcomes = firstPass.map(\.outcome)
         let retry = outcomes.indices.filter { outcomes[$0] == .needsAdmin }
         if !retry.isEmpty {

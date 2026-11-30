@@ -30,7 +30,7 @@ public struct QuickAction {
     public var state: State {
         guard occupied else { return .notInstalled }
         let command = Self.command(of: installedURL) ?? ""
-        if isOurs { return Self.declaresService(installedURL) ? .installed : .other }
+        if isOurs { return Self.services(of: installedURL) == Self.services(of: template) ? .installed : .other }
         if Self.isLegacy(command: command) { return .legacy }
         return .other
     }
@@ -72,12 +72,12 @@ public struct QuickAction {
         }
     }
 
-    /// Finder lists a workflow only when its Info.plist declares a service.
-    static func declaresService(_ workflow: URL) -> Bool {
+    /// The service declaration Finder reads (menu title, file types it takes). Installed means the template's.
+    static func services(of workflow: URL) -> NSArray? {
         guard let data = try? Data(contentsOf: workflow.appendingPathComponent("Contents/Info.plist")),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let services = plist["NSServices"] as? [Any] else { return false }
-        return !services.isEmpty
+              let services = plist["NSServices"] as? NSArray, services.count > 0 else { return nil }
+        return services
     }
 
     /// The shell script of a workflow's "Run Shell Script" action.

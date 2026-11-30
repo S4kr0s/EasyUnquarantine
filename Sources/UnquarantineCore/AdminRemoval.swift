@@ -6,9 +6,9 @@ import Foundation
 ///
 /// No file name ever reaches a shell parser. The batch goes into a request file of
 /// `path\0device:inode\0` pairs; the privileged script is constant except for the request
-/// path (as base64), its size and its SHA-256 (as hex). Running as root, it copies the request into a fresh
-/// root-owned folder in /private/tmp without following a symlink (`cp -P`; the user can't make device files),
-/// requires the copy to be a regular file of that size, checks its hash and feeds
+/// path (as base64), its size and its SHA-256 (as hex). Running as root, it hard-links the request into a fresh
+/// root-owned folder in /private/tmp without following a symlink (`ln -P`), requires that link to be a regular
+/// file (its type can't change after that), copies at most that size from it, checks the copy's hash and feeds
 /// the pairs to `xargs -0`, which hands each path to a constant per-item script as `$1`.
 ///
 /// Per item, root checks that the path still leads to the object the user chose (lstat
@@ -86,12 +86,15 @@ public struct AdminRemoval {
             "{ \(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -exec \(x) -s -d \(quarantineAttribute) {} + ; true; }",
             "out=$(\(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -print -quit)",
             "[ -z \"$out\" ]",
+            // A FIFO, socket or device that keeps its attribute: not done, so not reported as clean.
+            "skipped=$(\(f) -P \"$1\" ! \(kinds) -xattrname \(quarantineAttribute) -print -quit)",
+            "[ -z \"$skipped\" ]",
             "[ \"$(\(s) -f %d:%i \"$1\")\" = \"$2\" ]",
         ].joined(separator: " && ") + " && { [ -n \"$had\" ] && echo ok || echo clean; } || echo fail"
         return """
         req=$(printf %s '\(requestBase64)' | /usr/bin/base64 -D)
         d=$(/usr/bin/mktemp -d '\(tools.tempParent)/eunq.XXXXXXXX') || exit 1
-        if /bin/cp -P "$req" "$d/request" && [ ! -L "$d/request" ] && [ -f "$d/request" ] && [ "$(\(s) -f %z "$d/request")" = '\(size)' ] && h=$(/usr/bin/shasum -a 256 "$d/request") && [ "${h%% *}" = '\(sha256)' ]; then
+        if /bin/ln -P "$req" "$d/link" && [ ! -L "$d/link" ] && [ -f "$d/link" ] && /usr/bin/head -c \(size) "$d/link" > "$d/request" && [ "$(\(s) -f %z "$d/request")" = '\(size)' ] && h=$(/usr/bin/shasum -a 256 "$d/request") && [ "${h%% *}" = '\(sha256)' ]; then
         /usr/bin/xargs -0 -n2 /bin/sh -c '\(perItem)' _ < "$d/request"
         else
         echo reject

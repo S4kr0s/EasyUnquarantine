@@ -47,6 +47,8 @@ import UnquarantineCore
     }
 
     private func perform(_ failureTitle: String, _ change: () throws -> Void) {
+        // The buttons show the state Settings last saw; if the workflow changed since, show that instead.
+        guard quickAction.state == state else { refresh(); return }
         do { try change() } catch {
             let alert = NSAlert(error: error)
             alert.messageText = failureTitle

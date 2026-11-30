@@ -6,6 +6,8 @@ import UserNotifications
 /// alert whenever something failed. `report` returns once the result is visible.
 @MainActor final class Reporter: NSObject, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
+    /// One request per launch: an unanswered one is not repeated for every batch.
+    private var askedForAuthorization = false
     /// How long an unanswered notification permission request may hold a report.
     private static let authorizationTimeout: Duration = .seconds(15)
 
@@ -53,7 +55,8 @@ import UserNotifications
 
     private func notificationState() async -> ReportPolicy.NotificationState {
         var settings = await center.notificationSettings()
-        if settings.authorizationStatus == .notDetermined {
+        if settings.authorizationStatus == .notDetermined, !askedForAuthorization {
+            askedForAuthorization = true
             await requestAuthorization()
             settings = await center.notificationSettings()
         }
