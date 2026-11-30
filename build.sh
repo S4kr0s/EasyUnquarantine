@@ -72,18 +72,25 @@ echo "Built $APP $VERSION ($BUILD), signed with: ${${IDENTITY:+$IDENTITY_NAME}:-
 if (( INSTALL )); then
     DEST=${INSTALL_DIR:-/Applications}
     TARGET=$DEST/EasyUnquarantine.app
-    # Copy next to the old app first, so a failed copy leaves the installed app as it was.
-    STAGED=$DEST/.EasyUnquarantine.app.installing
-    rm -rf "$STAGED"
-    ditto "$APP" "$STAGED" || { rm -rf "$STAGED"; die "couldn't copy the app into $DEST; the installed app is unchanged"; }
+    # Copy next to the old app first, so a failed copy leaves the installed app as it was. A fresh folder per
+    # install: two installs at once never share it.
+    STAGE=$(mktemp -d "$DEST/.EasyUnquarantine.app.installing.XXXXXX") || die "couldn't make a folder in $DEST; the installed app is unchanged"
+    STAGED=$STAGE/EasyUnquarantine.app
+    ditto "$APP" "$STAGED" || { rm -rf "$STAGE"; die "couldn't copy the app into $DEST; the installed app is unchanged"; }
     ${=PKILL:-pkill} -x EasyUnquarantine || true
     # Move the old app aside whole before deleting it, so a file that can't be deleted never leaves half an app.
     # A fresh folder each time: an earlier one that couldn't be deleted never blocks an install.
-    OLD=$(mktemp -d "$DEST/.EasyUnquarantine.app.old.XXXXXX") || { rm -rf "$STAGED"; die "couldn't make a folder in $DEST; the installed app is unchanged"; }
+    OLD=$(mktemp -d "$DEST/.EasyUnquarantine.app.old.XXXXXX") || { rm -rf "$STAGE"; die "couldn't make a folder in $DEST; the installed app is unchanged"; }
+    # Puts the old app back, only into an empty place (mv into an existing app would nest it inside).
+    restore() { [[ -e $TARGET || -L $TARGET || ! -e $OLD/EasyUnquarantine.app ]] || mv "$OLD/EasyUnquarantine.app" "$TARGET"; }
     # Interrupted between the two moves, put the old app back.
-    trap '[[ -e $TARGET || ! -e $OLD/EasyUnquarantine.app ]] || mv "$OLD/EasyUnquarantine.app" "$TARGET"; exit 130' INT TERM HUP
-    if [[ -e $TARGET || -L $TARGET ]]; then mv "$TARGET" "$OLD/" || { rm -rf "$STAGED"; die "couldn't move the installed app aside; it is unchanged"; }; fi
-    mv "$STAGED" "$TARGET" || { mv "$OLD/EasyUnquarantine.app" "$TARGET"; die "couldn't move the new app into place; the old one is back"; }
+    trap 'restore; exit 130' INT TERM HUP
+    if [[ -e $TARGET || -L $TARGET ]]; then mv "$TARGET" "$OLD/" || { rm -rf "$STAGE"; die "couldn't move the installed app aside; it is unchanged"; }; fi
+    if [[ -e $TARGET || -L $TARGET ]] || ! mv "$STAGED" "$TARGET"; then
+        restore; rm -rf "$STAGE"
+        die "couldn't move the new app into place (another install got there first?); the old app is in $OLD if it isn't back"
+    fi
+    rmdir "$STAGE" 2>/dev/null
     trap - INT TERM HUP
     rm -rf "$OLD" 2>/dev/null || echo "warning: couldn't delete the old app at $OLD" >&2
     # The old app may still be quitting after pkill (LaunchServices error -600): try once more.

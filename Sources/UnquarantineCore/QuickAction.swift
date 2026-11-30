@@ -53,6 +53,7 @@ public struct QuickAction {
         let stage = servicesFolder.appendingPathComponent("\(Self.stagePrefix)\(UUID().uuidString)", isDirectory: true)
         let staged = stage.appendingPathComponent(Self.workflowName, isDirectory: true)
         var stagedIsOld = false
+        var keepStage = false
         do {
             try fm.createDirectory(at: stage, withIntermediateDirectories: false)
             try fm.copyItem(at: template, to: staged)
@@ -63,8 +64,20 @@ public struct QuickAction {
                     try exchange(staged, installedURL)
                     stagedIsOld = true
                 } catch let error as POSIXError where error.code == .ENOTSUP {
-                    try discard(installedURL)
-                    try fm.moveItem(at: staged, to: installedURL)
+                    // No exchange: move the old one aside into the stage (a rename, so it is whole), then the new one
+                    // in. Stopped in between, the next launch puts the old one back (`trashLeftovers`).
+                    let aside = stage.appendingPathComponent(Self.asideFolder, isDirectory: true)
+                    let old = aside.appendingPathComponent(Self.workflowName, isDirectory: true)
+                    try fm.createDirectory(at: aside, withIntermediateDirectories: false)
+                    try fm.moveItem(at: installedURL, to: old)
+                    do { try fm.moveItem(at: staged, to: installedURL) } catch {
+                        try? fm.moveItem(at: old, to: installedURL)
+                        throw error
+                    }
+                    // Not deleted with the stage if the Trash fails: it stays aside until the next launch.
+                    keepStage = true
+                    try discard(old)
+                    keepStage = false
                 }
                 if stagedIsOld {
                     do { try discard(staged) } catch {
@@ -78,7 +91,7 @@ public struct QuickAction {
         } catch {
             // Never delete the old workflow: if it couldn't be swapped back it stays in the hidden folder, and the
             // next install or launch puts it in the Trash.
-            if !stagedIsOld { try? fm.removeItem(at: stage) }
+            if !stagedIsOld && !keepStage { try? fm.removeItem(at: stage) }
             throw error
         }
         try? fm.removeItem(at: stage)
@@ -86,6 +99,7 @@ public struct QuickAction {
     }
 
     static let stagePrefix = ".EasyUnquarantine-"
+    static let asideFolder = "old"
 
     /// Exchanges two items in one step. Tests replace it to act like HFS+.
     var exchange: (URL, URL) throws -> Void = QuickAction.swap
@@ -94,19 +108,31 @@ public struct QuickAction {
         guard renamex_np(a.path, b.path, UInt32(RENAME_SWAP)) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
-    /// A workflow left in a staging folder by an install that stopped between the exchange and the Trash goes to
-    /// the Trash now; the folder is removed only once it is empty, so nothing is ever deleted. Only folders named
-    /// as `install` names them (the prefix and a UUID) count.
+    /// Cleans up after an install that stopped halfway. An old workflow moved aside (HFS+) goes back into place if
+    /// nothing took it, otherwise to the Trash, like a workflow left in the stage after an exchange. Folders are
+    /// removed only once empty, so nothing is ever deleted. Only real folders named as `install` names them (the
+    /// prefix and a UUID) count; a symlink is never followed.
     public func trashLeftovers() {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: servicesFolder.path) else { return }
+        func exists(_ url: URL) -> Bool { (try? fm.attributesOfItem(atPath: url.path)) != nil }
+        func isFolder(_ url: URL) -> Bool {
+            var info = stat()
+            return lstat(url.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
+        }
         for name in names where name.hasPrefix(Self.stagePrefix) && UUID(uuidString: String(name.dropFirst(Self.stagePrefix.count))) != nil {
             let stage = servicesFolder.appendingPathComponent(name, isDirectory: true)
-            // Only a real folder this app made: a symlink with that name is never followed.
-            var info = stat()
-            guard lstat(stage.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { continue }
+            guard isFolder(stage) else { continue }
+            let aside = stage.appendingPathComponent(Self.asideFolder, isDirectory: true)
+            if isFolder(aside) {
+                let old = aside.appendingPathComponent(Self.workflowName, isDirectory: true)
+                if exists(old) {
+                    if !occupied { try? fm.moveItem(at: old, to: installedURL) } else { try? discard(old) }
+                }
+                rmdir(aside.path)
+            }
             let left = stage.appendingPathComponent(Self.workflowName, isDirectory: true)
-            if (try? fm.attributesOfItem(atPath: left.path)) != nil { try? discard(left) }
+            if exists(left) { try? discard(left) }
             rmdir(stage.path)
         }
     }

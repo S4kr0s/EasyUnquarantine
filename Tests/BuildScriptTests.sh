@@ -94,6 +94,19 @@ chflags -R nouchg "$DEST"
 rm -rf "$DEST/EasyUnquarantine.app"; ln -s "$ROOT/nowhere" "$DEST/EasyUnquarantine.app"
 run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true -- --install
 check "--install replaces a dangling symlink" '[[ $STATUS == 0 && ! -L $DEST/EasyUnquarantine.app && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine ]]'
+# Another install's staging copy is never touched: each install stages in a fresh folder of its own.
+rm -rf "$DEST"/.EasyUnquarantine.app.old.*(N)
+mkdir -p "$DEST/.EasyUnquarantine.app.installing/EasyUnquarantine.app" "$DEST/.EasyUnquarantine.app.installing.other/EasyUnquarantine.app"
+touch "$DEST/.EasyUnquarantine.app.installing/EasyUnquarantine.app/theirs" "$DEST/.EasyUnquarantine.app.installing.other/EasyUnquarantine.app/theirs"
+# build.sh splits PKILL into words, so the stub lives at a path without spaces.
+STUB=$(mktemp "${TMPDIR:-/tmp}/eunq-list-stages.XXXXXX")
+print -r -- '#!/bin/zsh
+print -rl -- "$INSTALL_DIR"/.EasyUnquarantine.app.installing.*/EasyUnquarantine.app(N)' > "$STUB"; chmod +x "$STUB"
+run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL="$STUB" OPEN=true -- --install
+rm -f "$STUB"
+check "--install stages in a fresh folder" '[[ $STATUS == 0 && $(print -r -- "$OUT" | grep -c "installing\.[A-Za-z0-9]\{6\}/EasyUnquarantine.app") == 1 ]]'
+check "--install leaves another install's staging copy alone" '[[ -e $DEST/.EasyUnquarantine.app.installing/EasyUnquarantine.app/theirs && -e $DEST/.EasyUnquarantine.app.installing.other/EasyUnquarantine.app/theirs && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine ]]'
+check "--install removes its own staging folder" '[[ $(print -rl -- "$DEST"/.EasyUnquarantine.app.installing.*(N)) == $DEST/.EasyUnquarantine.app.installing.other ]]'
 
 # Optional: the real build in this checkout is an arm64 binary.
 if [[ ${REAL_BUILD:-0} == 1 ]]; then
