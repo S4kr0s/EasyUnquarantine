@@ -740,6 +740,14 @@ check "notes: an indented version heading counts" test "$OUTPUT" = "- Indented."
 print -r -- $'# Changelog\n\n## [2.3.4]\n- Plain.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a heading without a date counts" test "$OUTPUT" = "- Plain."
+print -r -- $'# Changelog\n\n## [2.3.4]\n\n##\t[2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a tab heading ends an empty section" test -z "$OUTPUT"
+run scripts/release-check.sh v2.3.4
+check "check: refuses an empty section before a tab heading" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
 cp "$ROOT/changelog.bak" "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 9.9.9
 check "notes: unknown version is empty" test -z "$OUTPUT"

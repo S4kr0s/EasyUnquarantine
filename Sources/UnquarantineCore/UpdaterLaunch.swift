@@ -24,3 +24,46 @@ public struct UpdaterLaunch: Equatable {
         return started
     }
 }
+
+/// How the app was launched and when it creates its updater. Launched only to open items, it is a droplet
+/// (process, report, quit) until the user uses it: the main window, Settings or a reopen. The updater is
+/// created by `makeUpdater`, at most once and never during a droplet run.
+@MainActor public final class AppLaunch<Updater> {
+    /// Launched only for items: quit once every batch has been reported.
+    public private(set) var isDroplet = false
+    public private(set) var updater: Updater?
+    /// Called with the updater once it is created.
+    public var onUpdaterStart: ((Updater) -> Void)?
+    private var didFinishLaunching = false
+    private var updaterLaunch = UpdaterLaunch()
+    private let makeUpdater: () -> Updater
+
+    public init(makeUpdater: @escaping () -> Updater) {
+        self.makeUpdater = makeUpdater
+    }
+
+    /// Items arrived to open; before launch finishes they are what the app was launched for.
+    public func filesOpened() {
+        if !didFinishLaunching { isDroplet = true }
+    }
+
+    /// Launch finished. Returns whether this is a normal launch (show the window).
+    public func launchFinished() -> Bool {
+        didFinishLaunching = true
+        startUpdater(on: .launchFinished(droplet: isDroplet))
+        return !isDroplet
+    }
+
+    /// The main window or Settings is shown, or the app is reopened: the user is using it, so it stays open.
+    public func userInteracted() {
+        isDroplet = false
+        startUpdater(on: .interactive)
+    }
+
+    private func startUpdater(on event: UpdaterLaunch.Event) {
+        guard updaterLaunch.shouldStart(on: event) else { return }
+        let updater = makeUpdater()
+        self.updater = updater
+        onUpdaterStart?(updater)
+    }
+}

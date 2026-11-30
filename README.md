@@ -25,13 +25,10 @@ move `/Applications/Unquarantine.app` to the Trash.
 ## Build
 - `./build.sh` builds `build/EasyUnquarantine.app`; `./build.sh --install` replaces
   `/Applications/EasyUnquarantine.app` and opens it.
-- `swift test` runs the unit tests; `Tests/BuildScriptTests.sh` tests build.sh and
-  `Tests/ReleaseScriptTests.sh` the release scripts.
-- `./build.sh --release` makes the signed, notarized release zip and appcast; pushing a `v*` tag runs it in
-  `.github/workflows/release.yml`.
+- `swift test` runs the unit tests; `Tests/BuildScriptTests.sh` tests build.sh.
 
 ## Files
 - `Sources/UnquarantineCore`: removal, admin retry, summaries, Quick Action install (all unit-tested)
 - `Sources/EasyUnquarantine`: the app (AppKit/SwiftUI, on [EasyKit](https://github.com/S4kr0s/EasyKit))
 - `Resources/`: English and German strings, the Quick Action template
-- `build.sh`: builds, signs and optionally installs the app; `scripts/`: release helpers
+- `build.sh`: builds, signs and optionally installs the app

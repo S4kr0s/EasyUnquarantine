@@ -12,15 +12,10 @@ import UnquarantineCore
     private lazy var mainWindow = MainWindowController(model: model, choose: { [unowned self] in choose() },
                                                        drop: { [unowned self] in process($0) })
     private lazy var settingsWindow = SettingsWindowController(quickAction: quickAction, updater: { [unowned self] in updater })
-    /// Sparkle, started only once the user is using the app (see `UpdaterLaunch`). Without SUFeedURL and
-    /// SUPublicEDKey (development builds) it stays off and its controls are disabled.
-    private(set) var updater: AppUpdater?
-    private var updaterLaunch = UpdaterLaunch()
-    /// Called with the updater once it starts (the menu swaps in its Check for Updates item).
-    var onUpdaterStart: ((AppUpdater) -> Void)?
-    private var didFinishLaunching = false
-    /// Launched only for items: quit once every batch has been reported.
-    private var droplet = false
+    /// Droplet or normal launch, and Sparkle, started only once the user is using the app (see `AppLaunch`).
+    /// Without SUFeedURL and SUPublicEDKey (development builds) Sparkle stays off and its controls are disabled.
+    let launch = AppLaunch { AppUpdater() }
+    var updater: AppUpdater? { launch.updater }
 
     var quickAction: QuickAction {
         let template = Bundle.main.resourceURL!.appendingPathComponent(QuickAction.workflowName, isDirectory: true)
@@ -39,12 +34,11 @@ import UnquarantineCore
         // Only files: a web URL's path must never name a local item.
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
-        if !didFinishLaunching { droplet = true }
+        launch.filesOpened()
         open(files)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        didFinishLaunching = true
         // The AppleScript version's Quick Action removed quarantine without any warning: replace it right away.
         let legacy = LegacyCleanup(quickAction: quickAction)
         do { try legacy.replaceLegacyQuickAction() } catch {
@@ -55,14 +49,12 @@ import UnquarantineCore
             alert.informativeText = String(localized: "Finder's Remove Quarantine still runs the old version, which removes quarantine without a warning. Replace it in Settings.")
             alert.runModal()
         }
-        guard !droplet else { return }
-        startUpdater(on: .launchFinished(droplet: false))
+        guard launch.launchFinished() else { return }
         showMainWindow()
         DispatchQueue.main.async { [self] in firstLaunchOffers(legacy) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        droplet = false
         showMainWindow()
         return true
     }
@@ -80,7 +72,7 @@ import UnquarantineCore
 
     private func process(_ urls: [URL], identities: [String?]? = nil) {
         removal.enqueue(urls, identities: identities ?? urls.map(AdminRemoval.identity)) { [weak self] in
-            guard let self, droplet, removal.isIdle, !collector.isCollecting else { return }
+            guard let self, launch.isDroplet, removal.isIdle, !collector.isCollecting else { return }
             NSApp.terminate(nil)
         }
     }
@@ -99,21 +91,13 @@ import UnquarantineCore
     }
 
     @objc func showMainWindow() {
-        droplet = false
-        startUpdater(on: .interactive)
+        launch.userInteracted()
         mainWindow.show()
     }
 
     @objc func showSettings() {
-        startUpdater(on: .interactive)
+        launch.userInteracted()
         settingsWindow.show()
-    }
-
-    private func startUpdater(on event: UpdaterLaunch.Event) {
-        guard updaterLaunch.shouldStart(on: event) else { return }
-        let updater = AppUpdater()
-        self.updater = updater
-        onUpdaterStart?(updater)
     }
 
     /// Asked once each, on a normal launch: the Quick Action, and the old droplet app's Trash.

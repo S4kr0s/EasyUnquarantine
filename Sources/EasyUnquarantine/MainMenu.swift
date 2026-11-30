@@ -13,7 +13,7 @@ import EasyUpdater
         let updates = NSMenuItem(title: String(localized: "Check for Updates…"), action: nil, keyEquivalent: "")
         updates.isEnabled = false
         app.addItem(updates)
-        delegate.onUpdaterStart = { [weak app, weak updates] updater in
+        delegate.launch.onUpdaterStart = { [weak app, weak updates] updater in
             guard let app, let updates else { return }
             let index = app.index(of: updates)
             guard index >= 0 else { return }
