@@ -27,6 +27,7 @@ let package = Package(
             name: "UnquarantineCoreTests",
             dependencies: ["UnquarantineCore"],
             path: "Tests/UnquarantineCoreTests",
+            exclude: ["Fixtures"],  // read from the package folder, not bundled
             swiftSettings: [.swiftLanguageMode(.v5)]
         )
     ]

@@ -1,0 +1,79 @@
+#!/bin/zsh
+# Tests build.sh without compiling or signing: each case runs on a copy of the repo in a temp folder whose
+# path has spaces, with a stand-in binary (EASYUNQUARANTINE_PREBUILT_BINARY) and a stub codesign (CODESIGN).
+#   Tests/BuildScriptTests.sh          the stubbed cases (a few seconds)
+#   REAL_BUILD=1 Tests/BuildScriptTests.sh   also runs the real ./build.sh in this checkout and checks the binary
+set -uo pipefail
+REPO=${0:A:h:h}
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/easyunquarantine build tests.XXXXXX")
+trap 'rm -rf "$ROOT"' EXIT
+FAILED=0 PASSED=0
+
+cat > "$ROOT/codesign" <<'EOF'
+#!/bin/zsh
+print -r -- "codesign $*" >> "$CALLS"
+EOF
+chmod +x "$ROOT/codesign"
+print '#!/bin/sh\necho stand-in' > "$ROOT/stand-in binary"
+chmod +x "$ROOT/stand-in binary"
+
+DEV='  1) AAAA "Apple Development: Jane Doe (TEAM1)"'
+DID='  2) BBBB "Developer ID Application: Jane Doe (TEAM1)"'
+
+check() { if eval "$2"; then PASSED=$((PASSED + 1)); else FAILED=$((FAILED + 1)); print -u2 "FAIL: $1"; fi }
+
+# Runs build.sh in a fresh copy: `run VAR=value … [-- build.sh options]`; sets $COPY, $OUT and $STATUS.
+run() {
+    local -a vars opts
+    while (( $# )) && [[ $1 != -- ]]; do vars+=("$1"); shift; done
+    (( $# )) && shift
+    opts=("$@")
+    COPY="$ROOT/repo copy $RANDOM"
+    mkdir -p "$COPY"
+    (cd "$REPO" && tar cf - --exclude .build --exclude build --exclude .git .) | (cd "$COPY" && tar xf -)
+    export CALLS=$COPY/calls
+    : > "$CALLS"
+    OUT=$(cd "$COPY" && env CODESIGN="$ROOT/codesign" EASYUNQUARANTINE_PREBUILT_BINARY="$ROOT/stand-in binary" "${vars[@]}" ./build.sh "${opts[@]}" 2>&1)
+    STATUS=$?
+}
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$COPY/build/EasyUnquarantine.app/Contents/Info.plist" 2>/dev/null }
+
+# The bundle: binary, Info.plist with the versions written, both string tables and the Quick Action.
+run BUILD_NUMBER=42 CODESIGN_IDENTITIES="$DEV"$'\n'"$DID"
+APP=$COPY/build/EasyUnquarantine.app/Contents
+check "development build succeeds ($OUT)" '[[ $STATUS == 0 ]]'
+check "binary copied" '[[ $(cat "$APP/MacOS/EasyUnquarantine") == *"echo stand-in"* && -x $APP/MacOS/EasyUnquarantine ]]'
+check "bundle id" '[[ $(plist CFBundleIdentifier) == de.sakros.EasyUnquarantine ]]'
+check "build number" '[[ $(plist CFBundleVersion) == 42 ]]'
+check "short version" '[[ $(plist CFBundleShortVersionString) == 0.0.0 ]]'
+check "macOS 15" '[[ $(plist LSMinimumSystemVersion) == 15.0 ]]'
+check "opens any item" '[[ $(plist CFBundleDocumentTypes:0:LSItemContentTypes:0) == public.item ]]'
+for lang in en de; do
+    check "$lang strings" '[[ -s $APP/Resources/$lang.lproj/Localizable.strings ]] && plutil -lint -s "$APP/Resources/$lang.lproj/Localizable.strings"'
+done
+check "Quick Action template" '[[ -f "$APP/Resources/Remove Quarantine.workflow/Contents/document.wflow" && -f "$APP/Resources/Remove Quarantine.workflow/Contents/Info.plist" ]]'
+check "Quick Action only opens the app" 'grep -q "exec /usr/bin/open -b de.sakros.EasyUnquarantine" "$APP/Resources/Remove Quarantine.workflow/Contents/document.wflow"'
+check "signed with hardened runtime and Apple Development" 'grep -qx "codesign --force --options runtime --sign Apple Development: Jane Doe (TEAM1) build/EasyUnquarantine.app" "$CALLS"'
+
+# Signing identity fallbacks.
+run BUILD_NUMBER=1 CODESIGN_IDENTITIES="$DID"
+check "Developer ID when there is no Apple Development identity" 'grep -q -- "--sign Developer ID Application: Jane Doe (TEAM1) " "$CALLS"'
+run BUILD_NUMBER=1 CODESIGN_IDENTITIES="     0 valid identities found"
+check "ad hoc without identities" '[[ $STATUS == 0 ]] && grep -q -- "--sign - build/EasyUnquarantine.app" "$CALLS"'
+
+# Bad input.
+run BUILD_NUMBER=12a CODESIGN_IDENTITIES=""
+check "rejects a build number that is not a whole number" '[[ $STATUS != 0 && $OUT == *"whole number"* && ! -s $CALLS ]]'
+run BUILD_NUMBER=1 CODESIGN_IDENTITIES="" -- --release
+check "rejects unknown options" '[[ $STATUS != 0 && $OUT == *"unknown option"* ]]'
+
+# Optional: the real build in this checkout is an arm64 binary.
+if [[ ${REAL_BUILD:-0} == 1 ]]; then
+    (cd "$REPO" && ./build.sh > "$ROOT/real.log" 2>&1); REAL=$?
+    check "real build succeeds" '[[ $REAL == 0 ]] || { cat "$ROOT/real.log"; false }'
+    check "arm64 only" '[[ $(lipo -archs "$REPO/build/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine") == arm64 ]]'
+    check "signature valid" 'codesign --verify --strict "$REPO/build/EasyUnquarantine.app"'
+fi
+
+print "build.sh tests: $PASSED passed, $FAILED failed"
+(( FAILED == 0 ))

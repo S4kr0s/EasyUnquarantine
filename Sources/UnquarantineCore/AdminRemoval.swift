@@ -113,7 +113,7 @@ public struct AdminRemoval {
         var pairs: [(path: String, identity: String)] = []
         var slots: [Int?] = []
         var outcomes = [ItemOutcome](repeating: .failed(ENOENT), count: items.count)
-        for (index, url) in items.enumerated() {
+        for url in items {
             if let identity = Self.identity(of: url) {
                 slots.append(pairs.count)
                 pairs.append((url.path, identity))
