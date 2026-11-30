@@ -86,6 +86,7 @@ if (( INSTALL )); then
     mv "$STAGED" "$TARGET" || { mv "$OLD/EasyUnquarantine.app" "$TARGET"; die "couldn't move the new app into place; the old one is back"; }
     trap - INT TERM HUP
     rm -rf "$OLD" 2>/dev/null || echo "warning: couldn't delete the old app at $OLD" >&2
-    ${=OPEN:-open} "$TARGET"
+    # The old app may still be quitting after pkill (LaunchServices error -600): try once more.
+    ${=OPEN:-open} "$TARGET" || { sleep 1; ${=OPEN:-open} "$TARGET"; }
     echo "Installed and launched $TARGET"
 fi

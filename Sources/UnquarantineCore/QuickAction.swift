@@ -85,18 +85,17 @@ public struct QuickAction {
         parameters(of: workflow)?["COMMAND_STRING"] as? String
     }
 
-    /// The parameters of a workflow's "Run Shell Script" action.
+    /// The parameters of a workflow's "Run Shell Script" action, when that is its only action: ours and the old
+    /// one have exactly one, so a workflow with more actions was changed by someone and is never ours or legacy.
     static func parameters(of workflow: URL) -> [String: Any]? {
         let url = workflow.appendingPathComponent("Contents/document.wflow")
         guard let data = try? Data(contentsOf: url),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let actions = plist["actions"] as? [[String: Any]] else { return nil }
-        for action in actions {
-            if let inner = action["action"] as? [String: Any],
-               let parameters = inner["ActionParameters"] as? [String: Any],
-               parameters["COMMAND_STRING"] is String { return parameters }
-        }
-        return nil
+              let actions = plist["actions"] as? [[String: Any]], actions.count == 1,
+              let inner = actions[0]["action"] as? [String: Any],
+              let parameters = inner["ActionParameters"] as? [String: Any],
+              parameters["COMMAND_STRING"] is String else { return nil }
+        return parameters
     }
 
     /// The AppleScript-era workflow from this project's first version removed quarantine itself. Only its own

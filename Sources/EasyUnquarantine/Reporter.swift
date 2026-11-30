@@ -42,15 +42,26 @@ import UserNotifications
         let alert = NSAlert()
         alert.alertStyle = summary.failures.isEmpty ? .informational : .warning
         alert.messageText = summary.title
-        var text = summary.body
+        alert.informativeText = summary.body
         if summary.failures.count > ResultSummary.nameLimit {
-            let shown = summary.failures.prefix(30).joined(separator: "\n")
-            text += "\n\n" + shown + (summary.failures.count > 30 ? "\n…" : "")
+            // Every failed name, however many: in a scrolling list below the summary.
+            alert.accessoryView = Self.failureList(summary.failures)
         }
-        alert.informativeText = text
         alert.addButton(withTitle: String(localized: "OK"))
         NSApp.activate()
         alert.runModal()
+    }
+
+    private static func failureList(_ names: [String]) -> NSView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.frame = NSRect(x: 0, y: 0, width: 300, height: 160)
+        scroll.borderType = .bezelBorder
+        if let text = scroll.documentView as? NSTextView {
+            text.string = names.joined(separator: "\n")
+            text.isEditable = false
+            text.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        }
+        return scroll
     }
 
     private func notificationState() async -> ReportPolicy.NotificationState {

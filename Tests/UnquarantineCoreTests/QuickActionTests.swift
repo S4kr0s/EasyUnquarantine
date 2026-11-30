@@ -165,6 +165,23 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertFalse(try cleanup.replaceLegacyQuickAction(), "only once")
     }
 
+    // 7f. The old workflow with an action someone added is theirs now: left alone at launch.
+    func testCustomizedLegacyWorkflowIsLeftAlone() throws {
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        let wflow = quickAction.installedURL.appendingPathComponent("Contents/document.wflow")
+        var plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: wflow), format: nil) as! [String: Any]
+        var actions = plist["actions"] as! [[String: Any]]
+        actions.append(actions[0])
+        plist["actions"] = actions
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: wflow)
+
+        XCTAssertEqual(quickAction.state, .other)
+        let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+        XCTAssertFalse(try cleanup.replaceLegacyQuickAction())
+        XCTAssertEqual(trashed, [])
+    }
+
     // 7f. Someone else's workflow with the same name is left alone.
     func testOtherWorkflowIsLeftAlone() throws {
         let other = quickAction.installedURL.appendingPathComponent("Contents")
