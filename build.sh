@@ -124,7 +124,8 @@ FEED=${SPARKLE_FEED_URL:-}
 if [[ $MODE == release ]]; then
     IDENTITY=$(release_identity)
     IDENTITY_NAME=$IDENTITY
-    if [[ -z $PUBLIC_KEY && -f sparkle_public_key ]]; then
+    if [[ -z $PUBLIC_KEY && ( -f sparkle_public_key || -L sparkle_public_key ) ]]; then
+        [[ -L sparkle_public_key ]] && die "sparkle_public_key is a symlink; commit the key itself or set SPARKLE_PUBLIC_KEY"
         # Only the committed key: an untracked or edited file isn't the tagged source.
         git ls-files --error-unmatch sparkle_public_key >/dev/null 2>&1 && git diff --quiet HEAD -- sparkle_public_key 2>/dev/null \
             || die "sparkle_public_key must be committed as it is; commit it or set SPARKLE_PUBLIC_KEY"

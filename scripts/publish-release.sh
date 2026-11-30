@@ -89,8 +89,11 @@ scripts/release-notes.sh "$VERSION" > "$NOTES"
 # notes were prepared or the zip uploaded; --verify-tag only checks that it exists), and only then the
 # draft is published. A moved tag leaves no release: the draft is deleted (the tag itself stays).
 REPO_ARGS=(--repo "github.com/$RELEASE_REPO")
-create=(gh release create "v$VERSION" "$ZIP" "$APPCAST" --title "EasyUnquarantine $VERSION" --notes-file "$NOTES" --verify-tag $REPO_ARGS --draft)
-publish=(gh release edit "v$VERSION" --draft=false $REPO_ARGS --latest)
+# The draft's title names this run, so cleanup deletes only the draft this run made; publishing sets the
+# real title.
+DRAFT_TITLE="EasyUnquarantine $VERSION (publishing, run ${GITHUB_RUN_ID:-local}.${GITHUB_RUN_ATTEMPT:-0}.$$)"
+create=(gh release create "v$VERSION" "$ZIP" "$APPCAST" --title "$DRAFT_TITLE" --notes-file "$NOTES" --verify-tag $REPO_ARGS --draft)
+publish=(gh release edit "v$VERSION" --draft=false --title "EasyUnquarantine $VERSION" $REPO_ARGS --latest)
 if (( DRY_RUN )); then
     print -r -- "${(q-)create[@]}"
     print -r -- "${(q-)publish[@]}"
@@ -100,8 +103,12 @@ fi
 is_draft() { [[ $(gh release view "v$VERSION" $REPO_ARGS --json isDraft --jq .isDraft 2>/dev/null) == true ]] }
 # A draft that is already there is someone's (a maintainer's notes, or a stopped run): never touched.
 is_draft && { print -u2 "publish-release: $RELEASE_REPO already has a draft for v$VERSION; publish or delete it, then rerun"; exit 1; }
-# Deletes the draft this run created, never a published release.
-drop_draft() { is_draft || return 0; gh release delete "v$VERSION" $REPO_ARGS --yes }
+# Deletes the draft this run created (by its title), never a published release or someone else's draft.
+drop_draft() {
+    [[ $(gh release view "v$VERSION" $REPO_ARGS --json isDraft,name --jq '"\(.isDraft) \(.name)"' 2>/dev/null) == "true $DRAFT_TITLE" ]] \
+        || return 0
+    gh release delete "v$VERSION" $REPO_ARGS --yes
+}
 "${create[@]}" || { print -u2 "publish-release: gh release create failed; deleting its draft"; drop_draft; exit 1; }
 if [[ $(github_commit "v$VERSION") != "$TAG_COMMIT" ]]; then
     print -u2 "publish-release: $RELEASE_REPO's v$VERSION moved while publishing; it is no longer $TAG_COMMIT. Deleting the draft."

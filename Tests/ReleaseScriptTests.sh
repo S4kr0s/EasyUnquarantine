@@ -257,6 +257,11 @@ check "key from file" test "$(plist SUPublicEDKey)" = $FILEKEY
 echo "aaaa$FILEKEY" > "$CHECKOUT/sparkle_public_key"
 ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
 check "edited key file refused" test $STATUS -ne 0
+print -r -- "$FILEKEY" > "$ROOT/outside-key"
+(cd "$CHECKOUT" && rm sparkle_public_key && ln -s "$ROOT/outside-key" sparkle_public_key && git add -A && git commit -qm link)
+ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
+check "committed symlink key file refused" test $STATUS -ne 0
+check "says it is a symlink" contains "$OUTPUT" "sparkle_public_key is a symlink"
 
 TEST="--require-notarization without SPARKLE_PRIVATE_KEY fails before building"
 new_checkout requirekey
@@ -703,9 +708,19 @@ if [[ $1 == api ]]; then
     esac
     exit 0
 fi
-if [[ $1 == release && $2 == edit && -n ${GH_EDIT_RC:-} ]] && exit $GH_EDIT_RC
-[[ $1 == release && $2 == view ]]; then
-    if grep -q "release create" "$GH_LOG"; then print ${GH_IS_DRAFT:-true}; else print ${GH_DRAFT_BEFORE:-false}; fi
+[[ $1 == release && $2 == edit && -n ${GH_EDIT_RC:-} ]] && exit $GH_EDIT_RC
+if [[ $1 == release && $2 == create ]]; then
+    for (( i = 1; i <= $#; i++ )); do [[ ${@[i]} == --title ]] && print -r -- "${@[i+1]}" > "$GH_LOG.title"; done
+fi
+# view: before this run creates its draft, GH_DRAFT_BEFORE says whether someone else has one; after it,
+# GH_IS_DRAFT (default true), titled as created unless GH_DRAFT_NAME says another draft replaced it.
+if [[ $1 == release && $2 == view ]]; then
+    if grep -q "release create" "$GH_LOG"; then
+        draft=${GH_IS_DRAFT:-true} name=${GH_DRAFT_NAME:-$(<$GH_LOG.title)}
+    else
+        draft=${GH_DRAFT_BEFORE:-false} name="Maintainer notes"
+    fi
+    [[ $* == *"--jq .isDraft"* ]] && print -r -- $draft || print -r -- "$draft $name"
     exit 0
 fi
 for (( i = 1; i <= $#; i++ )); do [[ ${@[i]} == --notes-file ]] && cat "${@[i+1]}" >> "$GH_LOG"; done
@@ -821,6 +836,9 @@ check "notes: --- under a block quote is a rule" test "$OUTPUT" = $'> Important 
 print -r -- $'# Changelog\r\n\r\n## [2.3.4]\r\n```\r\n## [9.9]\r\n```\r\n- New.\r\n\r\n## [2.3.3]\r\n- Old.\r' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a CRLF changelog closes its fence and stops at the next version" test "$OUTPUT" = $'```\n## [9.9]\n```\n- New.'
+print -r -- $'# Changelog\n\n## [2.3.4]\nFixed a crash.\n***\nOlder releases\n==============\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: *** is a rule, the Setext heading after it ends the section" test "$OUTPUT" = $'Fixed a crash.\n***'
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
@@ -1079,12 +1097,12 @@ check "publish: notes from CHANGELOG" contains "$OUTPUT" "- The thing."
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_HOST=ghe.example.com GH_REPO=someone/fork scripts/publish-release.sh
 check "publish (live): exit 0" test $STATUS -eq 0
-check "publish (live): gh got the tag, both assets, --verify-tag and the repo" contains "$(<$GH_LOG)" "gh release create v2.3.4 build/release/EasyUnquarantine-2.3.4.zip build/release/appcast.xml --title EasyUnquarantine 2.3.4 --notes-file"
+check "publish (live): gh got the tag, both assets, --verify-tag and the repo" contains "$(<$GH_LOG)" "gh release create v2.3.4 build/release/EasyUnquarantine-2.3.4.zip build/release/appcast.xml --title EasyUnquarantine 2.3.4 (publishing, run "
 check "publish (live): --verify-tag --repo github.com/S4kr0s/EasyUnquarantine" contains "$(<$GH_LOG)" "--verify-tag --repo github.com/S4kr0s/EasyUnquarantine"
 # The feed is releases/latest: this release has the highest build, so it must be latest whatever its
 # version or date (GitHub would otherwise keep a higher version such as v2.0.0 as latest).
 check "publish (live): uploads a draft first" contains "$(<$GH_LOG)" "--repo github.com/S4kr0s/EasyUnquarantine --draft"
-check "publish (live): then publishes it as latest" contains "$(<$GH_LOG)" "gh release edit v2.3.4 --draft=false --repo github.com/S4kr0s/EasyUnquarantine --latest"
+check "publish (live): then publishes it as latest" contains "$(<$GH_LOG)" "gh release edit v2.3.4 --draft=false --title EasyUnquarantine 2.3.4 --repo github.com/S4kr0s/EasyUnquarantine --latest"
 check "publish (live): releases listed from github.com's S4kr0s/EasyUnquarantine" contains "$(<$GH_LOG)" "gh api --hostname github.com --paginate repos/S4kr0s/EasyUnquarantine/releases"
 check "publish (live): GH_HOST doesn't reach gh" test -z "$(grep -l 'GH_HOST=' "$GH_LOG")"
 check "publish (live): GH_REPO doesn't reach gh" test -z "$(grep -l 'GH_REPO=' "$GH_LOG")"
@@ -1114,6 +1132,11 @@ rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_IS_DRAFT=true scripts/publish-release.sh
 check "publish (failed upload): exit 1" test $STATUS -ne 0
 check "publish (failed upload): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh release delete v2.3.4"
+# The create fails and the draft found under the tag is someone else's (saved meanwhile): it stays.
+rm -f "$GH_LOG"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_DRAFT_NAME="Maintainer notes" scripts/publish-release.sh
+check "publish (failed create, other draft): exit 1" test $STATUS -ne 0
+check "publish (failed create, other draft): that draft is not deleted" test -z "$(grep 'release delete' "$GH_LOG")"
 # GitHub rejects the final publish: the draft goes, so rerunning the workflow starts clean.
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_EDIT_RC=1 scripts/publish-release.sh
