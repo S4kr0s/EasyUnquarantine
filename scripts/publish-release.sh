@@ -97,10 +97,17 @@ if (( DRY_RUN )); then
     cat "$NOTES"
     exit 0
 fi
-"${create[@]}"
+# Deletes v<VERSION>'s draft, never a published release: a failed or stopped run leaves none behind, so
+# the edit below can only find this run's draft.
+drop_draft() {
+    [[ $(gh release view "v$VERSION" $REPO_ARGS --json isDraft --jq .isDraft 2>/dev/null) == true ]] || return 0
+    gh release delete "v$VERSION" $REPO_ARGS --yes
+}
+drop_draft
+"${create[@]}" || { print -u2 "publish-release: gh release create failed; deleting its draft"; drop_draft; exit 1; }
 if [[ $(github_commit "v$VERSION") != "$TAG_COMMIT" ]]; then
     print -u2 "publish-release: $RELEASE_REPO's v$VERSION moved while publishing; it is no longer $TAG_COMMIT. Deleting the draft."
-    gh release delete "v$VERSION" $REPO_ARGS --yes
+    drop_draft
     exit 1
 fi
 "${publish[@]}"

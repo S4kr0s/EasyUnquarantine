@@ -703,6 +703,7 @@ if [[ $1 == api ]]; then
     esac
     exit 0
 fi
+[[ $1 == release && $2 == view ]] && { print ${GH_IS_DRAFT:-false}; exit 0; }
 for (( i = 1; i <= $#; i++ )); do [[ ${@[i]} == --notes-file ]] && cat "${@[i+1]}" >> "$GH_LOG"; done
 exit ${GH_RC:-0}' > "$STUBS/ghpath/gh"
 chmod +x "$STUBS/ghpath/gh"
@@ -807,6 +808,9 @@ check "notes: --- under an ATX subheading is a rule" test "$OUTPUT" = $'### Fixe
 print -r -- $'# Changelog\n\n## [2.3.4]\n\n```x``` Archive\n=======\n- Old notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a Setext heading opening with a code span ends an empty section" test -z "$OUTPUT"
+print -r -- $'# Changelog\n\n## [2.3.4]\n- A long entry\n  wrapped here.\n---\n- Later.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: --- under a wrapped list item is a rule" test "$OUTPUT" = $'- A long entry\n  wrapped here.\n---\n- Later.'
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
@@ -1076,7 +1080,7 @@ check "publish (live): GH_HOST doesn't reach gh" test -z "$(grep -l ghe.example.
 check "publish (live): notes passed" contains "$(<$GH_LOG)" "- The thing."
 # The tag moves on GitHub while the release is prepared: nothing is published.
 rm -f "$GH_LOG"; : > "$GH_RELEASES"
-run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_TAG_MOVES_TO=0123456789abcdef0123456789abcdef01234567 scripts/publish-release.sh
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_IS_DRAFT=true GH_TAG_MOVES_TO=0123456789abcdef0123456789abcdef01234567 scripts/publish-release.sh
 check "publish (tag moved): exit 1" test $STATUS -ne 0
 check "publish (tag moved): says so" contains "$OUTPUT" "moved while publishing"
 check "publish (tag moved): only a draft was created" contains "$(<$GH_LOG)" "--repo github.com/S4kr0s/EasyUnquarantine --draft"
@@ -1092,6 +1096,12 @@ rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 scripts/publish-release.sh
 check "publish (live): a failed gh fails the publish" test $STATUS -ne 0
 check "publish (live): that failure came from gh release create" contains "$(<$GH_LOG)" "gh release create v2.3.4"
+check "publish (live): a published release is never deleted" test -z "$(grep 'release delete' "$GH_LOG")"
+# An upload that fails after the draft exists: the draft goes, so a rerun starts clean.
+rm -f "$GH_LOG"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_IS_DRAFT=true scripts/publish-release.sh
+check "publish (failed upload): exit 1" test $STATUS -ne 0
+check "publish (failed upload): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh release delete v2.3.4"
 
 # The workflows: release.yml runs only for v* tags, in the release environment, with the full history.
 WF=$REPO/.github/workflows/release.yml

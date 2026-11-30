@@ -48,10 +48,11 @@ awk -v head="## [$VERSION]" '
     # (every line back to a blank, hidden, list, fence or heading line) is the heading, not notes.
     # Under a list item, a fence, an ATX heading (### Fixed) or a blank line, --- is a rule, not an
     # underline. A line indented 4+ columns after a blank is indented code: --- under it is a rule too.
+    # A paragraph that continues a list item (no blank line between) belongs to it: --- is a rule there.
     found && n && /^ ? ? ?(=+|-+)[ \t]*$/ && line[n] ~ /[^[:space:]]/ && !hid[n] && !block(line[n]) &&
         !(line[n] ~ /^(    |\t)/ && code(n)) {
-        while (n && line[n] ~ /[^[:space:]]/ && !hid[n] && !block(line[n])) n--
-        exit
+        j = n; while (j && line[j] ~ /[^[:space:]]/ && !hid[j] && !block(line[j])) j--
+        if (!(j && line[j] ~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/)) { n = j; exit }
     }
     found { keep() }
     END {
