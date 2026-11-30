@@ -52,18 +52,23 @@ public enum QuarantineRemover {
             return (errno == EACCES || errno == EPERM ? .needsAdmin : .failed(errno), false)
         }
         guard current == identity else { return (.failed(ESTALE), false) }
-        return removeReporting(url)
+        return removeReporting(url, expected: identity, beforeLstat: { _ in })
     }
 
     static func remove(_ url: URL, beforeLstat: (String) -> Void) -> ItemOutcome {
         removeReporting(url, beforeLstat: beforeLstat).outcome
     }
 
+    static func removeReporting(_ url: URL, beforeLstat: (String) -> Void) -> (outcome: ItemOutcome, removedSome: Bool) {
+        removeReporting(url, expected: nil, beforeLstat: beforeLstat)
+    }
+
     /// `beforeLstat` runs between reading a folder entry and looking at it (tests change entries there).
     ///
-    /// Below the chosen item, every entry is reached from its folder's file descriptor (`openat`, never following a
-    /// symlink), not by its path: a folder swapped for a symlink during the walk can't lead outside the item.
-    static func removeReporting(_ url: URL, beforeLstat: (String) -> Void) -> (outcome: ItemOutcome, removedSome: Bool) {
+    /// The chosen item is opened once without following a symlink, checked against `expected` (its identity when
+    /// chosen) on that descriptor, and changed through it. Below it, every entry is reached from its folder's
+    /// descriptor (`openat`), not by its path: an item or folder swapped meanwhile can't lead elsewhere.
+    static func removeReporting(_ url: URL, expected: String?, beforeLstat: (String) -> Void) -> (outcome: ItemOutcome, removedSome: Bool) {
         let path = url.path
         var info = stat()
         guard lstat(path, &info) == 0 else { return (.failed(errno), false) }
@@ -84,13 +89,28 @@ public enum QuarantineRemover {
             if code == EACCES || code == EPERM { needsAdmin = true } else { failure = failure ?? code }
         }
 
-        handle(removeAttribute(at: path))
-        if (info.st_mode & S_IFMT) == S_IFDIR {
-            raiseDescriptorLimit()
-            let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-            if fd < 0 { error(errno) } else {
-                walk(folder: fd, path: path, beforeLstat: beforeLstat, handle: handle, error: error)
-            }
+        guard let flags = openFlags(info.st_mode) else {
+            // A device or socket chosen by itself: left alone, like inside a folder.
+            if let expected, AdminRemoval.identity(of: url) != expected { return (.failed(ESTALE), false) }
+            if getxattr(path, quarantineAttribute, nil, 0, 0, XATTR_NOFOLLOW) >= 0 { return (.failed(ENOTSUP), false) }
+            return (.notQuarantined, false)
+        }
+        if (info.st_mode & S_IFMT) == S_IFDIR { raiseDescriptorLimit() }
+        let fd = open(path, flags)
+        guard fd >= 0 else {
+            error(errno)
+            return (needsAdmin ? .needsAdmin : .failed(failure ?? EIO), false)
+        }
+        var opened = stat()
+        guard fstat(fd, &opened) == 0, expected == nil || expected == "\(UInt32(bitPattern: opened.st_dev)):\(opened.st_ino)" else {
+            close(fd)
+            return (.failed(ESTALE), false)
+        }
+        handle(result(fremovexattr(fd, quarantineAttribute, 0)))
+        if (opened.st_mode & S_IFMT) == S_IFDIR {
+            walk(folder: fd, path: path, beforeLstat: beforeLstat, handle: handle, error: error)
+        } else {
+            close(fd)
         }
 
         if needsAdmin { return (.needsAdmin, sawQuarantine) }
@@ -99,6 +119,17 @@ public enum QuarantineRemover {
     }
 
     enum AttributeResult: Equatable { case removed, absent, denied, error(Int32) }
+
+    /// How to open an entry of this type without following a symlink, or nil for one never opened (devices, sockets).
+    /// O_EVTONLY: no read access asked for; O_SYMLINK opens a link itself; O_NONBLOCK: a FIFO never waits.
+    static func openFlags(_ mode: mode_t) -> Int32? {
+        switch mode & S_IFMT {
+        case S_IFDIR: O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+        case S_IFLNK: O_EVTONLY | O_SYMLINK
+        case S_IFCHR, S_IFBLK, S_IFSOCK: nil
+        default: O_EVTONLY | O_NOFOLLOW | O_NONBLOCK
+        }
+    }
 
     /// The walk keeps one descriptor open per folder level; a GUI app starts with a soft limit of 256, less than the
     /// deepest tree `PATH_MAX` allows. Raised before each walk, as far as the hard limit and `OPEN_MAX` go.
@@ -110,10 +141,6 @@ public enum QuarantineRemover {
             limit.rlim_cur = wanted
             setrlimit(RLIMIT_NOFILE, &limit)
         }
-    }
-
-    static func removeAttribute(at path: String) -> AttributeResult {
-        result(removexattr(path, quarantineAttribute, XATTR_NOFOLLOW))
     }
 
     private static func result(_ status: Int32) -> AttributeResult {
@@ -155,23 +182,19 @@ public enum QuarantineRemover {
             beforeLstat(child)
             var info = stat()
             guard fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { error(errno); continue }
-            switch info.st_mode & S_IFMT {
-            case S_IFDIR:
-                let fd = openat(folder, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
-                guard fd >= 0 else { error(errno); continue }
-                handle(result(fremovexattr(fd, quarantineAttribute, 0)))
-                walk(folder: fd, path: child, beforeLstat: beforeLstat, handle: handle, error: error)
-            case S_IFCHR, S_IFBLK, S_IFSOCK:
+            guard let flags = openFlags(info.st_mode) else {
                 // A device can't be opened without side effects, a socket can't be opened at all; the admin retry
                 // leaves them alone too (Gatekeeper never checks them). Only one that carries the attribute is
                 // reported as not done (a read by path: at worst a wrong report, nothing is changed).
                 if getxattr(child, quarantineAttribute, nil, 0, 0, XATTR_NOFOLLOW) >= 0 { error(ENOTSUP) }
-            default:
-                // O_EVTONLY: no read access asked for; O_SYMLINK opens a link itself; O_NONBLOCK: a FIFO never waits.
-                let flags = (info.st_mode & S_IFMT) == S_IFLNK ? O_EVTONLY | O_SYMLINK : O_EVTONLY | O_NOFOLLOW | O_NONBLOCK
-                let fd = openat(folder, name, flags)
-                guard fd >= 0 else { error(errno); continue }
-                handle(result(fremovexattr(fd, quarantineAttribute, 0)))
+                continue
+            }
+            let fd = openat(folder, name, flags)
+            guard fd >= 0 else { error(errno); continue }
+            handle(result(fremovexattr(fd, quarantineAttribute, 0)))
+            if (info.st_mode & S_IFMT) == S_IFDIR {
+                walk(folder: fd, path: child, beforeLstat: beforeLstat, handle: handle, error: error)
+            } else {
                 close(fd)
             }
         }

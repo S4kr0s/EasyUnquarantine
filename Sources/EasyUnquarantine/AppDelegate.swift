@@ -115,6 +115,7 @@ import UnquarantineCore
         }
         if legacy.shouldOfferTrash {
             legacy.recordTrashOffered()
+            let offered = legacy.legacyAppIdentity
             let alert = NSAlert()
             alert.messageText = String(localized: "Move the old Unquarantine app to the Trash?")
             // Only claim the Quick Action was replaced when it was (the replacement can fail, for example on a
@@ -123,7 +124,7 @@ import UnquarantineCore
             alert.addButton(withTitle: String(localized: "Move to Trash"))
             alert.addButton(withTitle: String(localized: "Keep"))
             if alert.runModal() == .alertFirstButtonReturn {
-                do { try legacy.moveLegacyAppToTrash() } catch {
+                do { try legacy.moveLegacyAppToTrash(offered: offered) } catch {
                     let failure = NSAlert(error: error)
                     failure.messageText = String(localized: "Couldn't move Unquarantine to the Trash")
                     failure.runModal()

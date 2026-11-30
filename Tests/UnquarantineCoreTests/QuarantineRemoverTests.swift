@@ -242,4 +242,16 @@ final class QuarantineRemoverTests: FixtureTestCase {
         XCTAssertEqual(QuarantineRemover.remove(chosen), .removed)
         XCTAssertFalse(isQuarantined(cleared))
     }
+
+    // The chosen item replaced after its identity was checked: the descriptor check catches it and nothing changes.
+    func testChosenItemReplacedAfterTheCheckIsLeftAlone() throws {
+        let chosen = try file("swapped")
+        let identity = AdminRemoval.identity(of: chosen)
+        try FileManager.default.removeItem(at: chosen)
+        let replacement = try file("swapped")
+        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, expected: identity, beforeLstat: { _ in }).outcome, .failed(ESTALE))
+        XCTAssertTrue(isQuarantined(replacement))
+        XCTAssertEqual(QuarantineRemover.removeReporting(replacement, expected: AdminRemoval.identity(of: replacement),
+                                                         beforeLstat: { _ in }).outcome, .removed)
+    }
 }

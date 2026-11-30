@@ -56,8 +56,18 @@ public struct QuickAction {
         let aside = stage.appendingPathComponent(Self.asideFolder, isDirectory: true)
         var stagedIsOld = false
         var keepStage = false
+        var stageLock: Int32 = -1
+        // Released after the stage is cleaned up (closing the descriptor drops the lock).
+        defer { if stageLock >= 0 { close(stageLock) } }
         do {
             try fm.createDirectory(at: stage, withIntermediateDirectories: false)
+            // Held until this install is done: cleanup in another instance skips a stage that is locked.
+            let lock = open(stage.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else {
+                if lock >= 0 { close(lock) }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            stageLock = lock
             try fm.copyItem(at: template, to: staged)
             if !occupied {
                 try fm.moveItem(at: staged, to: installedURL)
@@ -114,7 +124,7 @@ public struct QuickAction {
     /// Cleans up after an install that stopped halfway. An old workflow moved aside (HFS+) goes back into place if
     /// nothing took it, otherwise to the Trash, like a workflow left in the stage after an exchange. Folders are
     /// removed only once empty, so nothing is ever deleted. Only real folders named as `install` names them (the
-    /// prefix and a UUID) count; a symlink is never followed.
+    /// prefix and a UUID) count; a symlink is never followed, and a stage an install is still using is left alone.
     public func trashLeftovers() {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: servicesFolder.path) else { return }
@@ -125,7 +135,12 @@ public struct QuickAction {
         }
         for name in names where name.hasPrefix(Self.stagePrefix) && UUID(uuidString: String(name.dropFirst(Self.stagePrefix.count))) != nil {
             let stage = servicesFolder.appendingPathComponent(name, isDirectory: true)
-            guard isFolder(stage) else { continue }
+            // O_NOFOLLOW: a symlink with a stage name fails here. A stage another instance is installing from is
+            // locked by it and skipped.
+            let lock = open(stage.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            guard lock >= 0 else { continue }
+            defer { close(lock) }
+            guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { continue }
             let aside = stage.appendingPathComponent(Self.asideFolder, isDirectory: true)
             if isFolder(aside) {
                 let old = aside.appendingPathComponent(Self.workflowName, isDirectory: true)
@@ -253,7 +268,15 @@ public struct LegacyCleanup {
         }
     }
 
-    public func moveLegacyAppToTrash() throws {
+    /// The old app's identity when it was offered (`AdminRemoval.identity(of:)`), so the Trash takes only that app.
+    public var legacyAppIdentity: String? { legacyAppPresent ? AdminRemoval.identity(of: legacyApp) : nil }
+
+    /// Moves the old app to the Trash only if it is still the one offered (`identity`) and still the old droplet:
+    /// something put at its path while the question was open is left alone.
+    public func moveLegacyAppToTrash(offered identity: String?) throws {
+        guard let identity, legacyAppPresent, AdminRemoval.identity(of: legacyApp) == identity else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: legacyApp.path])
+        }
         try FileManager.default.trashItem(at: legacyApp, resultingItemURL: nil)
     }
 }

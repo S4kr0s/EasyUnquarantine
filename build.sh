@@ -91,6 +91,11 @@ if (( INSTALL )); then
         restore; rm -rf "$STAGE"
         die "couldn't move the new app into place (another install got there first?); the old app is in $OLD if it isn't back"
     fi
+    # mv moves into a folder that appeared at the target after the check (another install): take it back out.
+    if [[ -e $TARGET/EasyUnquarantine.app ]]; then
+        mv "$TARGET/EasyUnquarantine.app" "$STAGE/" 2>/dev/null; rm -rf "$STAGE"
+        die "another install put its app in $TARGET first; the old app is in $OLD"
+    fi
     rmdir "$STAGE" 2>/dev/null
     trap - INT TERM HUP
     rm -rf "$OLD" 2>/dev/null || echo "warning: couldn't delete the old app at $OLD" >&2

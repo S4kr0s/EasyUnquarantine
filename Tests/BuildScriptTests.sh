@@ -107,6 +107,16 @@ rm -f "$STUB"
 check "--install stages in a fresh folder" '[[ $STATUS == 0 && $(print -r -- "$OUT" | grep -c "installing\.[A-Za-z0-9]\{6\}/EasyUnquarantine.app") == 1 ]]'
 check "--install leaves another install's staging copy alone" '[[ -e $DEST/.EasyUnquarantine.app.installing/EasyUnquarantine.app/theirs && -e $DEST/.EasyUnquarantine.app.installing.other/EasyUnquarantine.app/theirs && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine ]]'
 check "--install removes its own staging folder" '[[ $(print -rl -- "$DEST"/.EasyUnquarantine.app.installing.*(N)) == $DEST/.EasyUnquarantine.app.installing.other ]]'
+# Another install puts its app in place between the check and the move: mv would nest ours inside it. Stub mv
+# lets the other app appear just before the move into place.
+OTHER_MV=$(mktemp /tmp/eunq-mv.XXXXXX)
+print -r -- '#!/bin/zsh
+if [[ $1 == *.installing.*/EasyUnquarantine.app && ! -e $2 ]]; then mkdir -p "$2/Contents"; touch "$2/Contents/theirs"; fi
+exec /bin/mv "$@"' > "$OTHER_MV"; chmod +x "$OTHER_MV"
+MVDIR=$(mktemp -d /tmp/eunq-mvdir.XXXXXX); ln -s "$OTHER_MV" "$MVDIR/mv"
+run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true PATH="$MVDIR:$PATH" -- --install
+check "--install never nests its app in another install's" '[[ $STATUS != 0 && $OUT == *"another install"* && -e $DEST/EasyUnquarantine.app/Contents/theirs && ! -e $DEST/EasyUnquarantine.app/EasyUnquarantine.app ]]'
+rm -rf "$OTHER_MV" "$MVDIR"
 
 # Optional: the real build in this checkout is an arm64 binary.
 if [[ ${REAL_BUILD:-0} == 1 ]]; then

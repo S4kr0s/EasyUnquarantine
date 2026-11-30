@@ -225,6 +225,22 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(servicesContents, [QuickAction.workflowName])
     }
 
+    // A stage another instance is still installing from (locked) is left alone by cleanup.
+    func testLockedStageIsLeftAlone() throws {
+        try quickAction.install()
+        let stage = services.appendingPathComponent(".EasyUnquarantine-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
+        try FileManager.default.copyItem(at: template, to: stage.appendingPathComponent(QuickAction.workflowName))
+        let lock = open(stage.path, O_RDONLY | O_DIRECTORY)
+        XCTAssertEqual(flock(lock, LOCK_EX), 0)
+        quickAction.trashLeftovers()
+        XCTAssertEqual(trashed, [], "in use")
+        close(lock)
+        quickAction.trashLeftovers()
+        XCTAssertEqual(trashed.count, 1, "abandoned")
+        XCTAssertEqual(servicesContents, [QuickAction.workflowName])
+    }
+
     // An install stopped between the exchange and the Trash: the old workflow is put in the Trash at the next launch.
     func testLeftoverFromAStoppedInstallGoesToTheTrash() throws {
         try quickAction.install()
@@ -388,5 +404,16 @@ final class QuickActionTests: FixtureTestCase {
 
         let other = try folder("Other.app", quarantined: false)
         XCTAssertFalse(LegacyCleanup(quickAction: quickAction, legacyApp: other, defaults: defaults).legacyAppPresent)
+
+        // Replaced while the offer was open: the replacement stays; the offered one goes to the Trash.
+        let offered = cleanup.legacyAppIdentity
+        XCTAssertNotNil(offered)
+        let replacement = root.appendingPathComponent("replacement.app")
+        try FileManager.default.copyItem(at: app, to: replacement)
+        try FileManager.default.moveItem(at: app, to: root.appendingPathComponent("moved.app"))
+        try FileManager.default.moveItem(at: replacement, to: app)
+        XCTAssertThrowsError(try cleanup.moveLegacyAppToTrash(offered: offered))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: app.path), "the replacement is left alone")
+        XCTAssertThrowsError(try cleanup.moveLegacyAppToTrash(offered: nil))
     }
 }
