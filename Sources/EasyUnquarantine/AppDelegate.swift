@@ -53,12 +53,16 @@ import UnquarantineCore
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    func open(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
+    /// One drop can arrive as several open calls; they become one batch (one warning check, one summary).
+    private lazy var collector: OpenCollector = OpenCollector { [unowned self] urls in
         removal.enqueue(urls) { [weak self] in
-            guard let self, droplet, removal.isIdle else { return }
+            guard let self, droplet, removal.isIdle, !collector.isCollecting else { return }
             NSApp.terminate(nil)
         }
+    }
+
+    func open(_ urls: [URL]) {
+        collector.add(urls)
     }
 
     @objc func choose() {
