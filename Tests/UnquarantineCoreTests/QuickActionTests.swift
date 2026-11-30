@@ -65,6 +65,38 @@ final class QuickActionTests: FixtureTestCase {
         try quickAction.remove()
         XCTAssertEqual(flushes, 4, "the Services menu is refreshed after each change")
         XCTAssertEqual(servicesContents, [], "no staging copy left behind")
+
+        // An empty service declaration isn't installed either.
+        try quickAction.install()
+        let plist = quickAction.installedURL.appendingPathComponent("Contents/Info.plist")
+        try PropertyListSerialization.data(fromPropertyList: [String: Any](), format: .xml, options: 0).write(to: plist)
+        XCTAssertEqual(quickAction.state, .other)
+        try quickAction.remove()
+
+        // A symlink that leads nowhere still occupies the path: shown as someone else's, and Install replaces it.
+        try FileManager.default.createSymbolicLink(at: quickAction.installedURL, withDestinationURL: services.appendingPathComponent("gone"))
+        XCTAssertEqual(quickAction.state, .other)
+        try quickAction.install()
+        XCTAssertEqual(quickAction.state, .installed)
+        try quickAction.remove()
+    }
+
+    // Remove checks the workflow again: one put there since Settings looked is left alone.
+    func testRemoveLeavesSomeoneElsesWorkflow() throws {
+        try quickAction.install()
+        try FileManager.default.removeItem(at: quickAction.installedURL)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        try quickAction.remove()
+        XCTAssertEqual(quickAction.state, .legacy, "left in place")
+        XCTAssertEqual(trashed, [])
+    }
+
+    func testTrashOfferText() {
+        let strings = strings("en")
+        XCTAssertEqual(LegacyCleanup.trashOfferText(for: .installed, strings: strings), "EasyUnquarantine replaces it. Its Quick Action has already been replaced.")
+        XCTAssertEqual(LegacyCleanup.trashOfferText(for: .legacy, strings: strings), "EasyUnquarantine replaces it. Its Quick Action is still installed; replace it in Settings.")
+        XCTAssertEqual(LegacyCleanup.trashOfferText(for: .notInstalled, strings: strings), "EasyUnquarantine replaces it.")
+        XCTAssertEqual(LegacyCleanup.trashOfferText(for: .other, strings: strings), "EasyUnquarantine replaces it.")
     }
 
     // Replacing someone else's workflow (Settings > Replace) keeps it in the Trash.

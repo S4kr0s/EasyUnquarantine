@@ -77,8 +77,12 @@ if (( INSTALL )); then
     rm -rf "$STAGED"
     ditto "$APP" "$STAGED" || { rm -rf "$STAGED"; die "couldn't copy the app into $DEST; the installed app is unchanged"; }
     ${=PKILL:-pkill} -x EasyUnquarantine || true
-    rm -rf "$TARGET"
-    mv "$STAGED" "$TARGET"
+    # Move the old app aside whole before deleting it, so a file that can't be deleted never leaves half an app.
+    OLD=$DEST/.EasyUnquarantine.app.old
+    rm -rf "$OLD"
+    if [[ -e $TARGET ]]; then mv "$TARGET" "$OLD" || { rm -rf "$STAGED"; die "couldn't move the installed app aside; it is unchanged"; }; fi
+    mv "$STAGED" "$TARGET" || { mv "$OLD" "$TARGET"; die "couldn't move the new app into place; the old one is back"; }
+    rm -rf "$OLD" || echo "warning: couldn't delete the old app at $OLD" >&2
     ${=OPEN:-open} "$TARGET"
     echo "Installed and launched $TARGET"
 fi

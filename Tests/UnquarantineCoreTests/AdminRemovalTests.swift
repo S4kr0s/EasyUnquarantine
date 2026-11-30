@@ -32,12 +32,12 @@ final class AdminRemovalTests: FixtureTestCase {
     // 7. The script is constant: only the hash and the base64 request path change, and no name gets in.
     func testScriptIsConstant() throws {
         let admin = AdminRemoval(prompt: "p")
-        let a = admin.shellScript(requestPath: "/private/var/folders/x/request", sha256: String(repeating: "a", count: 64))
+        let a = admin.shellScript(requestPath: "/private/var/folders/x/request", sha256: String(repeating: "a", count: 64), size: 4096)
         for name in Self.awkwardNames {
             let request = AdminRemoval.request(for: [(root.appendingPathComponent(name).path, "1:2")])
             let hash = SHA256.hash(data: request).map { String(format: "%02x", $0) }.joined()
             let path = "/private/var/folders/\(UUID().uuidString)/request"
-            let b = admin.shellScript(requestPath: path, sha256: hash)
+            let b = admin.shellScript(requestPath: path, sha256: hash, size: 4096)
             let base64 = Data(path.utf8).base64EncodedString()
             XCTAssertNotNil(base64.wholeMatch(of: AdminRemoval.base64Pattern))
             XCTAssertNotNil(hash.wholeMatch(of: AdminRemoval.hexPattern))
@@ -71,7 +71,11 @@ final class AdminRemovalTests: FixtureTestCase {
         let readOnly = try file("read-only")
         chmod(readOnly, 0o444)
         let missing = root.appendingPathComponent("missing")
-        items += [partly, fifo, clean, readOnly, missing]
+        // Two hard links to one quarantined file: the second removal fails, but nothing is left quarantined.
+        let linked = try folder("hard links")
+        let first = try file("first", in: linked)
+        try FileManager.default.linkItem(at: first, to: linked.appendingPathComponent("second"))
+        items += [partly, fifo, clean, readOnly, missing, linked]
 
         let outcomes = run(items)
         XCTAssertEqual(outcomes.count, items.count)
@@ -107,10 +111,20 @@ final class AdminRemovalTests: FixtureTestCase {
         let data = AdminRemoval.request(for: [(target.path, AdminRemoval.identity(of: target)!)])
         try data.write(to: request)
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        try (data + Data([0x41, 0])).write(to: request)
-        let source = unprivileged.appleScript(shellScript: unprivileged.shellScript(requestPath: request.path, sha256: hash))
+        // Same size, one byte changed (root copies only the hashed size, so appending wouldn't count).
+        var changed = data
+        changed[changed.startIndex] ^= 0x01
+        try changed.write(to: request)
+        let source = unprivileged.appleScript(shellScript: unprivileged.shellScript(requestPath: request.path, sha256: hash, size: data.count))
         let output = try NSAppleScriptRunner.run(source).get()
         XCTAssertEqual(AdminRemoval.lines(output), ["reject", "end"])
+        XCTAssertTrue(isQuarantined(target))
+
+        // A request replaced by a link to an endless device: root copies only the expected size, then rejects.
+        try FileManager.default.removeItem(at: request)
+        try FileManager.default.createSymbolicLink(atPath: request.path, withDestinationPath: "/dev/zero")
+        let endless = try NSAppleScriptRunner.run(source).get()
+        XCTAssertEqual(AdminRemoval.lines(endless), ["reject", "end"])
         XCTAssertTrue(isQuarantined(target))
         XCTAssertEqual(unprivileged.run([target], identities: [AdminRemoval.identity(of: target)]) { _ in .success("reject\rend") }, [.failed(0)])
     }

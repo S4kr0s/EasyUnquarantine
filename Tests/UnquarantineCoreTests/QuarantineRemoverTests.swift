@@ -110,6 +110,20 @@ final class QuarantineRemoverTests: FixtureTestCase {
         chmod(hidden, 0o755)
         XCTAssertTrue(isQuarantined(inner))
 
+        // The first pass clears a file next to an unreadable clean folder; root then finds nothing left.
+        let mixed = try folder("mixed", quarantined: false)
+        let cleared = try file("cleared", in: mixed)
+        let empty = try folder("empty", in: mixed, quarantined: false)
+        chmod(empty, 0o000)
+        let first = QuarantineRemover.removeReporting(mixed)
+        chmod(empty, 0o755)
+        XCTAssertEqual(first.outcome, .needsAdmin)
+        XCTAssertTrue(first.removedSome)
+        XCTAssertFalse(isQuarantined(cleared))
+        XCTAssertEqual(ItemOutcome.afterRetry(.notQuarantined, firstPassRemovedSome: true), .removed)
+        XCTAssertEqual(ItemOutcome.afterRetry(.notQuarantined, firstPassRemovedSome: false), .notQuarantined)
+        XCTAssertEqual(ItemOutcome.afterRetry(.cancelled, firstPassRemovedSome: true), .cancelled)
+
         let shaky = try folder("shaky", quarantined: false)
         let doomed = try file("doomed", in: shaky)
         let outcome = QuarantineRemover.remove(shaky, beforeLstat: { path in

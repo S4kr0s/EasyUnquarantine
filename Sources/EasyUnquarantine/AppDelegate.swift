@@ -107,9 +107,7 @@ import UnquarantineCore
             alert.messageText = String(localized: "Move the old Unquarantine app to the Trash?")
             // Only claim the Quick Action was replaced when it was (the replacement can fail, for example on a
             // Services folder that can't be written).
-            alert.informativeText = quickAction.state == .legacy
-                ? String(localized: "EasyUnquarantine replaces it. Its Quick Action is still installed; replace it in Settings.")
-                : String(localized: "EasyUnquarantine replaces it. Its Quick Action has already been replaced.")
+            alert.informativeText = LegacyCleanup.trashOfferText(for: quickAction.state)
             alert.addButton(withTitle: String(localized: "Move to Trash"))
             alert.addButton(withTitle: String(localized: "Keep"))
             if alert.runModal() == .alertFirstButtonReturn {

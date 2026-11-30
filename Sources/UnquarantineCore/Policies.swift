@@ -8,6 +8,13 @@ public struct FirstRunWarning {
 
     public var needsWarning: Bool { !defaults.bool(forKey: Self.key) }
 
+    /// The gate before every batch: asks with `confirm` (the warning dialog) until the user continues once.
+    /// `false` means change nothing.
+    public func allowsRemoval(confirm: () -> Bool) -> Bool {
+        guard needsWarning else { return true }
+        return answer(continue: confirm())
+    }
+
     /// `true` lets the removal go ahead and stops the warning; `false` leaves everything as it is.
     public func answer(continue proceed: Bool) -> Bool {
         if proceed { defaults.set(true, forKey: Self.key) }

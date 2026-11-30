@@ -28,11 +28,9 @@ public struct QuickAction {
     public enum State: Equatable { case notInstalled, installed, legacy, other }
 
     public var state: State {
-        guard FileManager.default.fileExists(atPath: installedURL.path) else { return .notInstalled }
+        guard occupied else { return .notInstalled }
         let command = Self.command(of: installedURL) ?? ""
-        // Finder needs the Info.plist (the service declaration) as well as the script.
-        let declared = FileManager.default.fileExists(atPath: installedURL.appendingPathComponent("Contents/Info.plist").path)
-        if command == Self.command(of: template) { return declared ? .installed : .other }
+        if isOurs(command) { return Self.declaresService(installedURL) ? .installed : .other }
         if Self.isLegacy(command: command) { return .legacy }
         return .other
     }
@@ -46,7 +44,7 @@ public struct QuickAction {
         let staged = servicesFolder.appendingPathComponent(".\(Self.workflowName)-\(UUID().uuidString)", isDirectory: true)
         do {
             try fm.copyItem(at: template, to: staged)
-            if fm.fileExists(atPath: installedURL.path) { try discard(installedURL) }
+            if occupied { try discard(installedURL) }
             try fm.moveItem(at: staged, to: installedURL)
         } catch {
             try? fm.removeItem(at: staged)
@@ -55,11 +53,25 @@ public struct QuickAction {
         refresh()
     }
 
-    /// Moves the installed workflow to the Trash.
+    /// Moves the installed workflow to the Trash, only when it is this app's (checked now, not when Settings
+    /// last looked: someone else's workflow put there since is left alone).
     public func remove() throws {
-        guard FileManager.default.fileExists(atPath: installedURL.path) else { return }
+        guard occupied, isOurs(Self.command(of: installedURL)) else { return }
         try discard(installedURL)
         refresh()
+    }
+
+    /// Something is at the workflow's path, even a symlink that leads nowhere.
+    var occupied: Bool { (try? FileManager.default.attributesOfItem(atPath: installedURL.path)) != nil }
+
+    func isOurs(_ command: String?) -> Bool { command != nil && command == Self.command(of: template) }
+
+    /// Finder lists a workflow only when its Info.plist declares a service.
+    static func declaresService(_ workflow: URL) -> Bool {
+        guard let data = try? Data(contentsOf: workflow.appendingPathComponent("Contents/Info.plist")),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let services = plist["NSServices"] as? [Any] else { return false }
+        return !services.isEmpty
     }
 
     /// The shell script of a workflow's "Run Shell Script" action.
@@ -124,6 +136,15 @@ public struct LegacyCleanup {
 
     public var shouldOfferTrash: Bool { legacyAppPresent && !defaults.bool(forKey: Self.offeredTrashKey) }
     public func recordTrashOffered() { defaults.set(true, forKey: Self.offeredTrashKey) }
+
+    /// The text of the offer to trash the old app, by what is installed now.
+    public static func trashOfferText(for state: QuickAction.State, strings: Strings = .app) -> String {
+        switch state {
+        case .installed: strings("EasyUnquarantine replaces it. Its Quick Action has already been replaced.")
+        case .legacy: strings("EasyUnquarantine replaces it. Its Quick Action is still installed; replace it in Settings.")
+        case .notInstalled, .other: strings("EasyUnquarantine replaces it.")
+        }
+    }
 
     public func moveLegacyAppToTrash() throws {
         try FileManager.default.trashItem(at: legacyApp, resultingItemURL: nil)

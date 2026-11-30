@@ -6,8 +6,9 @@ import Foundation
 ///
 /// No file name ever reaches a shell parser. The batch goes into a request file of
 /// `path\0device:inode\0` pairs; the privileged script is constant except for the request
-/// path (as base64) and the request's SHA-256 (as hex). Running as root, it copies the
-/// request into a fresh root-owned folder in /private/tmp, checks the copy's hash and feeds
+/// path (as base64), its size and its SHA-256 (as hex). Running as root, it copies at most that many bytes
+/// of the request (whatever the path now leads to) into a fresh root-owned folder in /private/tmp, checks
+/// the copy's hash and feeds
 /// the pairs to `xargs -0`, which hands each path to a constant per-item script as `$1`.
 ///
 /// Per item, root checks that the path still leads to the object the user chose (lstat
@@ -64,10 +65,11 @@ public struct AdminRemoval {
     static let hexPattern = #/^[0-9a-f]{64}$/#
 
     /// The shell script root runs. Constant apart from `requestBase64` and `sha256`, which are checked here.
-    public func shellScript(requestPath: String, sha256: String) -> String {
+    public func shellScript(requestPath: String, sha256: String, size: Int) -> String {
         let requestBase64 = Data(requestPath.utf8).base64EncodedString()
         precondition(requestBase64.wholeMatch(of: Self.base64Pattern) != nil)
         precondition(sha256.wholeMatch(of: Self.hexPattern) != nil)
+        precondition(size > 0)
         for tool in [tools.stat, tools.find, tools.xattr, tools.tempParent] {
             precondition(!tool.contains("'") && !tool.contains("\"") && !tool.contains("\\") && !tool.contains("$"),
                          "tool paths are part of the constant script")
@@ -79,7 +81,9 @@ public struct AdminRemoval {
         let perItem = [
             "[ \"$(\(s) -f %d:%i \"$1\")\" = \"$2\" ]",
             "had=$(\(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -print -quit)",
-            "\(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -exec \(x) -s -d \(quarantineAttribute) {} +",
+            // Its status doesn't count: two hard links to one file make the second removal fail after the
+            // first succeeded. The verification walk below decides.
+            "{ \(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -exec \(x) -s -d \(quarantineAttribute) {} + ; true; }",
             "out=$(\(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -print -quit)",
             "[ -z \"$out\" ]",
             "[ \"$(\(s) -f %d:%i \"$1\")\" = \"$2\" ]",
@@ -87,7 +91,7 @@ public struct AdminRemoval {
         return """
         req=$(printf %s '\(requestBase64)' | /usr/bin/base64 -D)
         d=$(/usr/bin/mktemp -d '\(tools.tempParent)/eunq.XXXXXXXX') || exit 1
-        if /bin/cp "$req" "$d/request" && h=$(/usr/bin/shasum -a 256 "$d/request") && [ "${h%% *}" = '\(sha256)' ]; then
+        if /usr/bin/head -c \(size) "$req" > "$d/request" && h=$(/usr/bin/shasum -a 256 "$d/request") && [ "${h%% *}" = '\(sha256)' ]; then
         /usr/bin/xargs -0 -n2 /bin/sh -c '\(perItem)' _ < "$d/request"
         else
         echo reject
@@ -140,7 +144,7 @@ public struct AdminRemoval {
             return outcomes.map { _ in .failed(EIO) }
         }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        let script = appleScript(shellScript: shellScript(requestPath: requestURL.path, sha256: hash))
+        let script = appleScript(shellScript: shellScript(requestPath: requestURL.path, sha256: hash, size: data.count))
 
         let lines: [String]
         switch runner(script) {

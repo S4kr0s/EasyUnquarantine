@@ -18,18 +18,33 @@ public enum ItemOutcome: Equatable, Sendable {
     case failed(Int32)
 
     public var succeeded: Bool { self == .removed || self == .notQuarantined }
+
+    /// The admin retry's outcome for an item whose first pass (as the user) needed it. Root finding nothing
+    /// left to remove still means removed when the first pass had cleared part of the item.
+    public static func afterRetry(_ retry: ItemOutcome, firstPassRemovedSome: Bool) -> ItemOutcome {
+        retry == .notQuarantined && firstPassRemovedSome ? .removed : retry
+    }
 }
 
 /// Removes the quarantine attribute with this process's rights. Symlinks are never followed:
 /// a link inside a folder loses its own attribute, its target keeps its own.
 public enum QuarantineRemover {
-    public static func remove(_ url: URL) -> ItemOutcome { remove(url, beforeLstat: { _ in }) }
+    public static func remove(_ url: URL) -> ItemOutcome { removeReporting(url).outcome }
+
+    /// Also says whether anything was removed, which matters when the outcome is `.needsAdmin`.
+    public static func removeReporting(_ url: URL) -> (outcome: ItemOutcome, removedSome: Bool) {
+        removeReporting(url, beforeLstat: { _ in })
+    }
+
+    static func remove(_ url: URL, beforeLstat: (String) -> Void) -> ItemOutcome {
+        removeReporting(url, beforeLstat: beforeLstat).outcome
+    }
 
     /// `beforeLstat` runs between reading a folder entry and looking at it (tests remove entries there).
-    static func remove(_ url: URL, beforeLstat: (String) -> Void) -> ItemOutcome {
+    static func removeReporting(_ url: URL, beforeLstat: (String) -> Void) -> (outcome: ItemOutcome, removedSome: Bool) {
         let path = url.path
         var info = stat()
-        guard lstat(path, &info) == 0 else { return .failed(errno) }
+        guard lstat(path, &info) == 0 else { return (.failed(errno), false) }
 
         var sawQuarantine = false
         var needsAdmin = false
@@ -55,9 +70,9 @@ public enum QuarantineRemover {
             }
         }
 
-        if needsAdmin { return .needsAdmin }
-        if let failure { return .failed(failure) }
-        return sawQuarantine ? .removed : .notQuarantined
+        if needsAdmin { return (.needsAdmin, sawQuarantine) }
+        if let failure { return (.failed(failure), sawQuarantine) }
+        return (sawQuarantine ? .removed : .notQuarantined, sawQuarantine)
     }
 
     enum AttributeResult: Equatable { case removed, absent, denied, error(Int32) }

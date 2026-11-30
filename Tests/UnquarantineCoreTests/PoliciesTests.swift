@@ -29,16 +29,22 @@ final class PoliciesTests: FixtureTestCase {
     // 7c. Cancel changes nothing and asks again; Continue removes and is not asked again.
     func testFirstRunWarning() throws {
         let item = try file("download.app")
+        var asked = 0
+        // The same gate RemovalController.run calls before it changes anything.
         func attempt(_ proceed: Bool) -> ItemOutcome? {
-            let warning = FirstRunWarning(defaults: defaults)
-            if warning.needsWarning, !warning.answer(continue: proceed) { return nil }
+            guard FirstRunWarning(defaults: defaults).allowsRemoval(confirm: { asked += 1; return proceed }) else { return nil }
             return QuarantineRemover.remove(item)
         }
         XCTAssertNil(attempt(false))
+        XCTAssertEqual(asked, 1)
         XCTAssertTrue(isQuarantined(item))
         XCTAssertTrue(FirstRunWarning(defaults: defaults).needsWarning, "asked again")
         XCTAssertEqual(attempt(true), .removed)
+        XCTAssertEqual(asked, 2, "asked again after Cancel")
         XCTAssertFalse(isQuarantined(item))
+        try quarantine(item)
+        XCTAssertEqual(attempt(false), .removed, "not asked once the user continued")
+        XCTAssertEqual(asked, 2)
         XCTAssertFalse(FirstRunWarning(defaults: UserDefaults(suiteName: suite)!).needsWarning, "not asked on the next launch")
     }
 

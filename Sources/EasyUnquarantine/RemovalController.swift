@@ -47,7 +47,8 @@ import UnquarantineCore
         model.activity = .working
         defer { model.activity = nil }
 
-        var outcomes = await Task.detached(priority: .userInitiated) { urls.map(QuarantineRemover.remove) }.value
+        let firstPass = await Task.detached(priority: .userInitiated) { urls.map(QuarantineRemover.removeReporting) }.value
+        var outcomes = firstPass.map(\.outcome)
         let retry = outcomes.indices.filter { outcomes[$0] == .needsAdmin }
         if !retry.isEmpty {
             model.activity = .waitingForAdmin
@@ -57,7 +58,9 @@ import UnquarantineCore
             let admin = AdminRemoval(prompt: String(localized: "EasyUnquarantine wants to remove quarantine from items you don't have permission to change."))
             let retried = admin.run(retry.map { urls[$0] }, identities: retry.map { identities[$0] },
                                     runner: NSAppleScriptRunner.run)
-            for (index, outcome) in zip(retry, retried) { outcomes[index] = outcome }
+            for (index, outcome) in zip(retry, retried) {
+                outcomes[index] = ItemOutcome.afterRetry(outcome, firstPassRemovedSome: firstPass[index].removedSome)
+            }
         }
         let results = zip(urls, outcomes).map { ItemResult(url: $0, outcome: $1) }
         for result in results where !result.outcome.succeeded {
@@ -70,8 +73,10 @@ import UnquarantineCore
 
     /// The one-time Gatekeeper warning. Cancel changes nothing and asks again next time.
     private func confirmWarning() -> Bool {
-        let warning = FirstRunWarning()
-        guard warning.needsWarning else { return true }
+        FirstRunWarning().allowsRemoval { showWarning() }
+    }
+
+    private func showWarning() -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "Only remove quarantine from apps you trust")
@@ -79,6 +84,6 @@ import UnquarantineCore
         alert.addButton(withTitle: String(localized: "Continue"))
         alert.addButton(withTitle: String(localized: "Cancel"))
         NSApp.activate()
-        return warning.answer(continue: alert.runModal() == .alertFirstButtonReturn)
+        return alert.runModal() == .alertFirstButtonReturn
     }
 }

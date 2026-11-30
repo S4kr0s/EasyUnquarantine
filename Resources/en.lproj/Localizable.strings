@@ -15,6 +15,7 @@
 "Couldn't remove quarantine" = "Couldn't remove quarantine";
 "Couldn't remove the Quick Action" = "Couldn't remove the Quick Action";
 "Drop files, folders or apps here" = "Drop files, folders or apps here";
+"EasyUnquarantine replaces it." = "EasyUnquarantine replaces it.";
 "EasyUnquarantine replaces it. Its Quick Action has already been replaced." = "EasyUnquarantine replaces it. Its Quick Action has already been replaced.";
 "EasyUnquarantine replaces it. Its Quick Action is still installed; replace it in Settings." = "EasyUnquarantine replaces it. Its Quick Action is still installed; replace it in Settings.";
 "EasyUnquarantine Settings" = "EasyUnquarantine Settings";
