@@ -91,16 +91,20 @@ public struct QuickAction {
 
     /// The parameters of a workflow's "Run Shell Script" action, when that is its only action: ours and the old
     /// one have exactly one, so a workflow with more actions was changed by someone and is never ours or legacy.
+    /// An action disabled in Automator (its `Disabled` flag) doesn't run, so that workflow was changed too.
     static func parameters(of workflow: URL) -> [String: Any]? {
         let url = workflow.appendingPathComponent("Contents/document.wflow")
         guard let data = try? Data(contentsOf: url),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let actions = plist["actions"] as? [[String: Any]], actions.count == 1,
               let inner = actions[0]["action"] as? [String: Any],
+              !isDisabled(actions[0]), !isDisabled(inner),
               let parameters = inner["ActionParameters"] as? [String: Any],
               parameters["COMMAND_STRING"] is String else { return nil }
         return parameters
     }
+
+    private static func isDisabled(_ entry: [String: Any]) -> Bool { (entry["Disabled"] as? Bool) ?? false }
 
     /// SHA-256 of the AppleScript-era workflow's shell body: quickaction.zsh from this project's first version,
     /// which its build.sh embedded with `$(cat quickaction.zsh)` (trailing newlines dropped). There was one.

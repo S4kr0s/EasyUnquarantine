@@ -207,6 +207,31 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(trashed, [])
     }
 
+    // The old workflow with its action disabled in Automator runs nothing; replacing it would turn removal back on.
+    func testLegacyWorkflowWithDisabledActionIsLeftAlone() throws {
+        for inner in [false, true] {
+            try? FileManager.default.removeItem(at: quickAction.installedURL)
+            try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+            let wflow = quickAction.installedURL.appendingPathComponent("Contents/document.wflow")
+            var plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: wflow), format: nil) as! [String: Any]
+            var actions = plist["actions"] as! [[String: Any]]
+            if inner {
+                var action = actions[0]["action"] as! [String: Any]
+                action["Disabled"] = true
+                actions[0]["action"] = action
+            } else {
+                actions[0]["Disabled"] = true
+            }
+            plist["actions"] = actions
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: wflow)
+            XCTAssertEqual(quickAction.state, .other)
+            let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+            XCTAssertFalse(try cleanup.replaceLegacyQuickAction())
+        }
+        XCTAssertEqual(trashed, [])
+    }
+
     // The old workflow set to receive only folders in Automator is theirs now too.
     func testLegacyWorkflowWithChangedInputIsLeftAlone() throws {
         try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
