@@ -39,6 +39,8 @@ import UnquarantineCore
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Decided before any alert: an item opened while one is up must not turn a normal launch into a droplet.
+        let interactive = launch.launchFinished()
         // The AppleScript version's Quick Action removed quarantine without any warning: replace it right away.
         let legacy = LegacyCleanup(quickAction: quickAction)
         do { try legacy.replaceLegacyQuickAction() } catch {
@@ -49,7 +51,7 @@ import UnquarantineCore
             alert.informativeText = String(localized: "Finder's Remove Quarantine still runs the old version, which removes quarantine without a warning. Replace it in Settings.")
             alert.runModal()
         }
-        guard launch.launchFinished() else { return }
+        guard interactive else { return }
         showMainWindow()
         DispatchQueue.main.async { [self] in firstLaunchOffers(legacy) }
     }

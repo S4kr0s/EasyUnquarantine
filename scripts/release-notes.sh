@@ -37,10 +37,14 @@ awk -v head="## [$VERSION]" '
         if (h == head || index(h, head " - ") == 1) found = 1
         next
     }
-    # A Setext heading (a paragraph line underlined with = or -) ends the section too; its text line is
-    # the heading, not notes. Under a list item, a fence or a blank line, --- is a rule, not an underline.
+    # A Setext heading (a paragraph underlined with = or -) ends the section too; its whole paragraph
+    # (every line back to a blank, hidden, list or fence line) is the heading, not notes. Under a list item, a fence or a blank line, --- is a rule, not an underline.
     found && n && /^ ? ? ?(=+|-+)[ \t]*$/ && line[n] ~ /[^[:space:]]/ && !hid[n] &&
-        line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ && line[n] !~ /^ ? ? ?(```|~~~)/ { n--; exit }
+        line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ && line[n] !~ /^ ? ? ?(```|~~~)/ {
+        while (n && line[n] ~ /[^[:space:]]/ && !hid[n] && line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ &&
+               line[n] !~ /^ ? ? ?(```|~~~)/) n--
+        exit
+    }
     found { keep() }
     END {
         for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) { if (!first) first = i; last = i; if (!hid[i]) shown = 1 }

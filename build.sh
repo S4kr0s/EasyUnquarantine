@@ -14,7 +14,7 @@
 #   SPARKLE_FEED_URL      https appcast URL (default: the GitHub latest-release appcast.xml)
 #   NOTARY_PROFILE        a `notarytool store-credentials` keychain profile, or instead:
 #   NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER   App Store Connect API key (.p8 path, key ID, issuer ID)
-#   BUILD_NUMBER          overrides CFBundleVersion (default: the commit count)
+#   BUILD_NUMBER          overrides CFBundleVersion (default: the commit count; publish-release.sh refuses any other)
 #
 # Local update tests (development builds only): SPARKLE_FEED_URL and SPARKLE_PUBLIC_KEY turn updates on,
 # ALLOW_LOCAL_FEED=1 allows an http feed on 127.0.0.1 or localhost, VERSION_OVERRIDE replaces VERSION.

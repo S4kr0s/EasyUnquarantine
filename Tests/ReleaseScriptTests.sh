@@ -4,6 +4,8 @@
 # embed-sparkle.sh and generate_appcast.
 #   Tests/BuildScriptTests.sh
 set -uo pipefail
+# Fixture commits never depend on the user's git identity (or user.useConfigOnly).
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 REPO=${0:A:h:h}
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/easyunquarantine release tests.XXXXXX")
 trap 'rm -rf "$ROOT"' EXIT
@@ -106,6 +108,7 @@ new_checkout() {
     rm -rf "$CHECKOUT"
     mkdir -p "$CHECKOUT"
     cp -R "$REPO/build.sh" "$REPO/VERSION" "$REPO/Info.plist" "$REPO/Resources" "$REPO/THIRD_PARTY_NOTICES.md" "$REPO/LICENSE" "$REPO/scripts" "$CHECKOUT/"
+    print 1.0.0 > "$CHECKOUT/VERSION" # the expectations below name 1.0.0, whatever the repository's VERSION is
     CALLS=$CHECKOUT/calls.log
     : > "$CALLS"
 }
@@ -764,6 +767,9 @@ check "notes: a Setext - heading ends the section" test "$OUTPUT" = "- Real."
 print -r -- $'# Changelog\n\n## [2.3.4]\n- Real.\n---\n- More.\n\n---\n- Last.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: --- under a list item or a blank line is a rule" test "$OUTPUT" = $'- Real.\n---\n- More.\n\n---\n- Last.'
+print -r -- $'# Changelog\n\n## [2.3.4]\n\nOlder\nreleases\n=======\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a two-line Setext heading ends an empty section" test -z "$OUTPUT"
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
