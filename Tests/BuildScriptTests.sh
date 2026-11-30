@@ -99,7 +99,7 @@ rm -rf "$DEST"/.EasyUnquarantine.app.old.*(N)
 mkdir -p "$DEST/.EasyUnquarantine.app.installing/EasyUnquarantine.app" "$DEST/.EasyUnquarantine.app.installing.other/EasyUnquarantine.app"
 touch "$DEST/.EasyUnquarantine.app.installing/EasyUnquarantine.app/theirs" "$DEST/.EasyUnquarantine.app.installing.other/EasyUnquarantine.app/theirs"
 # build.sh splits PKILL into words, so the stub lives at a path without spaces.
-STUB=$(mktemp "${TMPDIR:-/tmp}/eunq-list-stages.XXXXXX")
+STUB=$(mktemp /tmp/eunq-list-stages.XXXXXX)
 print -r -- '#!/bin/zsh
 print -rl -- "$INSTALL_DIR"/.EasyUnquarantine.app.installing.*/EasyUnquarantine.app(N)' > "$STUB"; chmod +x "$STUB"
 run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL="$STUB" OPEN=true -- --install

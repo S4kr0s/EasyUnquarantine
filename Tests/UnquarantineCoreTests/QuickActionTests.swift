@@ -205,14 +205,17 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(servicesContents, [QuickAction.workflowName])
     }
 
-    // On HFS+, a Trash that fails leaves the old workflow aside, never deleted; the next launch trashes it.
+    // On HFS+, a Trash that fails leaves the old workflow aside, never deleted; the new one is installed (no error
+    // claiming otherwise) and the next launch trashes the old one.
     func testFailedTrashWithoutExchangeKeepsTheOldWorkflow() throws {
         try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
         try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
         var hfs = quickAction
         hfs.exchange = { _, _ in throw POSIXError(.ENOTSUP) }
         hfs.discard = { _ in throw CocoaError(.fileWriteNoPermission) }
-        XCTAssertThrowsError(try hfs.install())
+        let flushesBefore = flushes
+        try hfs.install()
+        XCTAssertEqual(flushes, flushesBefore + 1, "the Services menu is refreshed")
         XCTAssertEqual(quickAction.state, .installed)
         let aside = servicesContents.filter { $0.hasPrefix(".EasyUnquarantine-") }
         XCTAssertEqual(aside.count, 1)

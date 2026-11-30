@@ -82,7 +82,8 @@ if (( INSTALL )); then
     # A fresh folder each time: an earlier one that couldn't be deleted never blocks an install.
     OLD=$(mktemp -d "$DEST/.EasyUnquarantine.app.old.XXXXXX") || { rm -rf "$STAGE"; die "couldn't make a folder in $DEST; the installed app is unchanged"; }
     # Puts the old app back, only into an empty place (mv into an existing app would nest it inside).
-    restore() { [[ -e $TARGET || -L $TARGET || ! -e $OLD/EasyUnquarantine.app ]] || mv "$OLD/EasyUnquarantine.app" "$TARGET"; }
+    # (-L too: a relative symlink moved aside dangles there but is still the old app.)
+    restore() { [[ -e $TARGET || -L $TARGET ]] || [[ ! -e $OLD/EasyUnquarantine.app && ! -L $OLD/EasyUnquarantine.app ]] || mv "$OLD/EasyUnquarantine.app" "$TARGET"; }
     # Interrupted between the two moves, put the old app back.
     trap 'restore; exit 130' INT TERM HUP
     if [[ -e $TARGET || -L $TARGET ]]; then mv "$TARGET" "$OLD/" || { rm -rf "$STAGE"; die "couldn't move the installed app aside; it is unchanged"; }; fi

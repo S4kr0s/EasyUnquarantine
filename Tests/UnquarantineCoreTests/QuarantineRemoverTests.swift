@@ -203,4 +203,43 @@ final class QuarantineRemoverTests: FixtureTestCase {
         defer { chmod(locked, 0o644) }
         XCTAssertEqual(QuarantineRemover.remove(chosen), .needsAdmin)
     }
+
+    // A tree deeper than the default 256 descriptors, still within PATH_MAX, is walked to the bottom.
+    func testDeepTree() throws {
+        let top = try folder("deep", quarantined: false)
+        var path = top.path
+        for _ in 0..<300 { path += "/d" }
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        let bottom = URL(fileURLWithPath: path).appendingPathComponent("f")
+        FileManager.default.createFile(atPath: bottom.path, contents: Data())
+        try quarantine(bottom)
+        var limit = rlimit()
+        getrlimit(RLIMIT_NOFILE, &limit)
+        let saved = limit
+        limit.rlim_cur = 256
+        setrlimit(RLIMIT_NOFILE, &limit)
+        defer { var restore = saved; setrlimit(RLIMIT_NOFILE, &restore) }
+        XCTAssertEqual(QuarantineRemover.remove(top), .removed)
+        XCTAssertFalse(isQuarantined(bottom))
+    }
+
+    // A socket inside can't be opened: without the attribute it doesn't make the item fail.
+    func testSocketInside() throws {
+        let chosen = try folder("sockets", quarantined: false)
+        let cleared = try file("f", in: chosen)
+        let socketPath = chosen.appendingPathComponent("s").path
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(fd) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in
+            for (i, byte) in socketPath.utf8.prefix(raw.count - 1).enumerated() { raw[i] = byte }
+        }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        try XCTSkipIf(bound != 0, "socket path too long for this temp folder")
+        XCTAssertEqual(QuarantineRemover.remove(chosen), .removed)
+        XCTAssertFalse(isQuarantined(cleared))
+    }
 }

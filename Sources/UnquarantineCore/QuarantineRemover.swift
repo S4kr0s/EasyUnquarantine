@@ -86,6 +86,7 @@ public enum QuarantineRemover {
 
         handle(removeAttribute(at: path))
         if (info.st_mode & S_IFMT) == S_IFDIR {
+            raiseDescriptorLimit()
             let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             if fd < 0 { error(errno) } else {
                 walk(folder: fd, path: path, beforeLstat: beforeLstat, handle: handle, error: error)
@@ -98,6 +99,18 @@ public enum QuarantineRemover {
     }
 
     enum AttributeResult: Equatable { case removed, absent, denied, error(Int32) }
+
+    /// The walk keeps one descriptor open per folder level; a GUI app starts with a soft limit of 256, less than the
+    /// deepest tree `PATH_MAX` allows. Raised before each walk, as far as the hard limit and `OPEN_MAX` go.
+    static func raiseDescriptorLimit() {
+        var limit = rlimit()
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
+        let wanted = min(limit.rlim_max, rlim_t(OPEN_MAX))
+        if limit.rlim_cur < wanted {
+            limit.rlim_cur = wanted
+            setrlimit(RLIMIT_NOFILE, &limit)
+        }
+    }
 
     static func removeAttribute(at path: String) -> AttributeResult {
         result(removexattr(path, quarantineAttribute, XATTR_NOFOLLOW))
@@ -148,10 +161,11 @@ public enum QuarantineRemover {
                 guard fd >= 0 else { error(errno); continue }
                 handle(result(fremovexattr(fd, quarantineAttribute, 0)))
                 walk(folder: fd, path: child, beforeLstat: beforeLstat, handle: handle, error: error)
-            case S_IFCHR, S_IFBLK:
-                // Opening a device can have side effects; the admin retry leaves them alone too (Gatekeeper never
-                // checks them). Unchanged, so not reported as done.
-                error(ENOTSUP)
+            case S_IFCHR, S_IFBLK, S_IFSOCK:
+                // A device can't be opened without side effects, a socket can't be opened at all; the admin retry
+                // leaves them alone too (Gatekeeper never checks them). Only one that carries the attribute is
+                // reported as not done (a read by path: at worst a wrong report, nothing is changed).
+                if getxattr(child, quarantineAttribute, nil, 0, 0, XATTR_NOFOLLOW) >= 0 { error(ENOTSUP) }
             default:
                 // O_EVTONLY: no read access asked for; O_SYMLINK opens a link itself; O_NONBLOCK: a FIFO never waits.
                 let flags = (info.st_mode & S_IFMT) == S_IFLNK ? O_EVTONLY | O_SYMLINK : O_EVTONLY | O_NOFOLLOW | O_NONBLOCK

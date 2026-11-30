@@ -43,7 +43,8 @@ public struct QuickAction {
     /// Installs the template. A workflow already there (an older one, or someone else's) goes to the Trash, and
     /// only once the new copy is complete. The two are exchanged in one step (`RENAME_SWAP`), so the path always
     /// holds a whole workflow, even if the app stops halfway; a failed copy or Trash leaves the old one in place.
-    /// HFS+ can't exchange: there the old one goes to the Trash first, then the new one is moved in.
+    /// HFS+ can't exchange: there the old one is moved aside into the stage first, then the new one in; if the Trash
+    /// then fails, the old one stays aside until the next launch (`trashLeftovers`).
     public func install() throws {
         let fm = FileManager.default
         try fm.createDirectory(at: servicesFolder, withIntermediateDirectories: true)
@@ -52,6 +53,7 @@ public struct QuickAction {
         // workflow keeps its name on the way to the Trash.
         let stage = servicesFolder.appendingPathComponent("\(Self.stagePrefix)\(UUID().uuidString)", isDirectory: true)
         let staged = stage.appendingPathComponent(Self.workflowName, isDirectory: true)
+        let aside = stage.appendingPathComponent(Self.asideFolder, isDirectory: true)
         var stagedIsOld = false
         var keepStage = false
         do {
@@ -66,18 +68,17 @@ public struct QuickAction {
                 } catch let error as POSIXError where error.code == .ENOTSUP {
                     // No exchange: move the old one aside into the stage (a rename, so it is whole), then the new one
                     // in. Stopped in between, the next launch puts the old one back (`trashLeftovers`).
-                    let aside = stage.appendingPathComponent(Self.asideFolder, isDirectory: true)
                     let old = aside.appendingPathComponent(Self.workflowName, isDirectory: true)
                     try fm.createDirectory(at: aside, withIntermediateDirectories: false)
                     try fm.moveItem(at: installedURL, to: old)
+                    // From here the stage may hold the only copy of the old one: never deleted with it.
+                    keepStage = true
                     do { try fm.moveItem(at: staged, to: installedURL) } catch {
-                        try? fm.moveItem(at: old, to: installedURL)
+                        if (try? fm.moveItem(at: old, to: installedURL)) != nil { keepStage = false }
                         throw error
                     }
-                    // Not deleted with the stage if the Trash fails: it stays aside until the next launch.
-                    keepStage = true
-                    try discard(old)
-                    keepStage = false
+                    // The new one is installed either way; a Trash that fails leaves the old one aside.
+                    try? discard(old)
                 }
                 if stagedIsOld {
                     do { try discard(staged) } catch {
@@ -94,7 +95,9 @@ public struct QuickAction {
             if !stagedIsOld && !keepStage { try? fm.removeItem(at: stage) }
             throw error
         }
-        try? fm.removeItem(at: stage)
+        // Both are empty now unless the old workflow is still aside.
+        rmdir(aside.path)
+        rmdir(stage.path)
         refresh()
     }
 
