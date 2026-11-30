@@ -1,5 +1,6 @@
 import AppKit
 import EasyKit
+import EasyUpdater
 
 /// The menu bar: app, File and Window menus.
 @MainActor enum MainMenu {
@@ -8,6 +9,17 @@ import EasyKit
 
         let app = NSMenu()
         app.addItem(AboutWindow.menuItem { [unowned delegate] in delegate.about })
+        // Disabled until the updater starts (never during a droplet run), then replaced by EasyUpdater's item.
+        let updates = NSMenuItem(title: String(localized: "Check for Updates…"), action: nil, keyEquivalent: "")
+        updates.isEnabled = false
+        app.addItem(updates)
+        delegate.onUpdaterStart = { [weak app, weak updates] updater in
+            guard let app, let updates else { return }
+            let index = app.index(of: updates)
+            guard index >= 0 else { return }
+            app.removeItem(at: index)
+            app.insertItem(updater.makeMenuItem(), at: index)
+        }
         app.addItem(.separator())
         app.addItem(item(String(localized: "Settings…"), #selector(AppDelegate.showSettings), ",", delegate))
         app.addItem(.separator())

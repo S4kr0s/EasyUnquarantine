@@ -1,5 +1,6 @@
 import AppKit
 import EasyKit
+import EasyUpdater
 import UnquarantineCore
 
 /// Two ways in. Launched only to open items (a drop on the Finder or Dock icon, the Quick Action, `open`),
@@ -10,7 +11,13 @@ import UnquarantineCore
     private lazy var removal = RemovalController(model: model)
     private lazy var mainWindow = MainWindowController(model: model, choose: { [unowned self] in choose() },
                                                        drop: { [unowned self] in process($0) })
-    private lazy var settingsWindow = SettingsWindowController(quickAction: quickAction)
+    private lazy var settingsWindow = SettingsWindowController(quickAction: quickAction, updater: { [unowned self] in updater })
+    /// Sparkle, started only once the user is using the app (see `UpdaterLaunch`). Without SUFeedURL and
+    /// SUPublicEDKey (development builds) it stays off and its controls are disabled.
+    private(set) var updater: AppUpdater?
+    private var updaterLaunch = UpdaterLaunch()
+    /// Called with the updater once it starts (the menu swaps in its Check for Updates item).
+    var onUpdaterStart: ((AppUpdater) -> Void)?
     private var didFinishLaunching = false
     /// Launched only for items: quit once every batch has been reported.
     private var droplet = false
@@ -49,6 +56,7 @@ import UnquarantineCore
             alert.runModal()
         }
         guard !droplet else { return }
+        startUpdater(on: .launchFinished(droplet: false))
         showMainWindow()
         DispatchQueue.main.async { [self] in firstLaunchOffers(legacy) }
     }
@@ -92,10 +100,21 @@ import UnquarantineCore
 
     @objc func showMainWindow() {
         droplet = false
+        startUpdater(on: .interactive)
         mainWindow.show()
     }
 
-    @objc func showSettings() { settingsWindow.show() }
+    @objc func showSettings() {
+        startUpdater(on: .interactive)
+        settingsWindow.show()
+    }
+
+    private func startUpdater(on event: UpdaterLaunch.Event) {
+        guard updaterLaunch.shouldStart(on: event) else { return }
+        let updater = AppUpdater()
+        self.updater = updater
+        onUpdaterStart?(updater)
+    }
 
     /// Asked once each, on a normal launch: the Quick Action, and the old droplet app's Trash.
     private func firstLaunchOffers(_ legacy: LegacyCleanup) {

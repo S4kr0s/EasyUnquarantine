@@ -18,7 +18,8 @@ let package = Package(
             name: "EasyUnquarantine",
             dependencies: [
                 "UnquarantineCore",
-                .product(name: "EasyKit", package: "EasyKit")
+                .product(name: "EasyKit", package: "EasyKit"),
+                .product(name: "EasyUpdater", package: "EasyKit")
             ],
             path: "Sources/EasyUnquarantine",
             swiftSettings: [.swiftLanguageMode(.v5)]

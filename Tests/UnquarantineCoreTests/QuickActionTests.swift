@@ -7,20 +7,13 @@ final class QuickActionTests: FixtureTestCase {
     private var services: URL!
     private var flushes = 0
     private var defaults: UserDefaults!
-    private var suite: String!
     private let template = packageRoot.appendingPathComponent("Resources/Remove Quarantine.workflow")
     private let legacyFixture = packageRoot.appendingPathComponent("Tests/UnquarantineCoreTests/Fixtures/Legacy Remove Quarantine.workflow")
 
     override func setUpWithError() throws {
         try super.setUpWithError()
         services = root.appendingPathComponent("Library/Services")
-        suite = "UnquarantineTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDownWithError() throws {
-        defaults.removePersistentDomain(forName: suite)
-        try super.tearDownWithError()
+        defaults = makeDefaults()
     }
 
     private var trash: URL { root.appendingPathComponent("Trash") }

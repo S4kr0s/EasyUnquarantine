@@ -6,6 +6,7 @@
 "Another workflow with this name is installed" = "Another workflow with this name is installed";
 "Cancel" = "Cancel";
 "Cancelled" = "Cancelled";
+"Check for Updates…" = "Check for Updates…";
 "Choose the items to remove from quarantine." = "Choose the items to remove from quarantine.";
 "Choose…" = "Choose…";
 "Close" = "Close";
@@ -60,6 +61,7 @@
 "Show All" = "Show All";
 "Show Window" = "Show Window";
 "They open without Gatekeeper's \"downloaded from the internet\" check." = "They open without Gatekeeper's \"downloaded from the internet\" check.";
+"Updates" = "Updates";
 "Waiting for administrator…" = "Waiting for administrator…";
 "Wasn't quarantined" = "Wasn't quarantined";
 "Window" = "Window";

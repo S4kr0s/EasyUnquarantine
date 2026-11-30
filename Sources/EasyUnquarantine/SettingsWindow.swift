@@ -1,20 +1,27 @@
 import AppKit
 import EasyKit
+import EasyUpdater
 import SwiftUI
 import UnquarantineCore
 
-/// Settings: the Finder Quick Action, as an EasyKit tile. (Updates are added with the release work.) An AppKit window
+/// Settings: the Finder Quick Action, as an EasyKit tile, and updates (automatic checks, version, Check for
+/// Updates). An AppKit window
 /// rather than a SwiftUI `Settings` scene: the app keeps the AppKit lifecycle so a droplet launch handles its files
 /// before any window exists, and a scene needs the SwiftUI `App` lifecycle.
 @MainActor final class SettingsWindowController {
     private let model: QuickActionModel
+    private let updater: () -> AppUpdater?
     private var window: NSWindow?
 
-    init(quickAction: QuickAction) { model = QuickActionModel(quickAction: quickAction) }
+    init(quickAction: QuickAction, updater: @escaping () -> AppUpdater?) {
+        model = QuickActionModel(quickAction: quickAction)
+        self.updater = updater
+    }
 
     func show() {
         if window == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+            let view = SettingsView(model: model, updater: updater())
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = String(localized: "EasyUnquarantine Settings")
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
@@ -68,6 +75,8 @@ import UnquarantineCore
 
 struct SettingsView: View {
     @ObservedObject var model: QuickActionModel
+    /// Nil only before the updater starts, which showing Settings does first.
+    let updater: AppUpdater?
 
     var body: some View {
         VStack(alignment: .leading, spacing: EasyTokens.space2) {
@@ -84,6 +93,11 @@ struct SettingsView: View {
                         button
                     }
                 }
+            }
+            if let updater {
+                Text(String(localized: "Updates")).font(EasyTokens.headline).foregroundStyle(EasyTokens.ink)
+                    .padding(.top, EasyTokens.space2)
+                UpdateSettings(updater)
             }
         }
         .padding(EasyTokens.space4)

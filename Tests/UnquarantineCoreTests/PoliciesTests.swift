@@ -13,17 +13,10 @@ func strings(_ language: String) -> Strings {
 
 final class PoliciesTests: FixtureTestCase {
     private var defaults: UserDefaults!
-    private var suite: String!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
-        suite = "UnquarantineTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDownWithError() throws {
-        defaults.removePersistentDomain(forName: suite)
-        try super.tearDownWithError()
+        defaults = makeDefaults()
     }
 
     // 7c. Cancel changes nothing and asks again; Continue removes and is not asked again.
@@ -45,7 +38,7 @@ final class PoliciesTests: FixtureTestCase {
         try quarantine(item)
         XCTAssertEqual(attempt(false), .removed, "not asked once the user continued")
         XCTAssertEqual(asked, 2)
-        XCTAssertFalse(FirstRunWarning(defaults: UserDefaults(suiteName: suite)!).needsWarning, "not asked on the next launch")
+        XCTAssertFalse(FirstRunWarning(defaults: reopenDefaults()).needsWarning, "not asked on the next launch")
     }
 
     // 7d. How a batch is reported, from the notification settings.
