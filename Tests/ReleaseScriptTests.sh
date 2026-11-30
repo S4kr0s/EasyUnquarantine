@@ -794,6 +794,9 @@ check "notes: trailing spaces on an undated heading" test "$OUTPUT" = "- Older."
 print -r -- $'# Changelog\n\n## [Unreleased]\n```make``` runs it.\n\n## [2.3.4]\n- Real.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: ```code``` opening a paragraph is no fence" test "$OUTPUT" = "- Real."
+print -r -- $'# Changelog\n\n## [2.3.4]\n### Fixed\n---\n- Real.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: --- under an ATX subheading is a rule" test "$OUTPUT" = $'### Fixed\n---\n- Real.'
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
@@ -964,6 +967,10 @@ check "publish: refuses a zip without a stapled ticket" contains "$OUTPUT" "no s
 SPCTL_SOURCE="Unnotarized Developer ID" run scripts/publish-release.sh --dry-run
 check "publish: refuses an unnotarized build" contains "$OUTPUT" "not accept"
 check "publish: nothing published when unnotarized" test -z "${(M)OUTPUT:#*gh release create*}"
+rm -f "$GH_LOG"
+SPCTL_SOURCE="Unnotarized Developer ID" run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 scripts/publish-release.sh
+check "publish (live): refuses an unnotarized build" test $STATUS -ne 0
+check "publish (live): gh never creates a release for it" test -z "$(grep 'release create' "$GH_LOG" 2>/dev/null)"
 # Another feed, another commit: rebuild the zip with a changed Info.plist and sign it again.
 rezip() {
     rm "$REL/EasyUnquarantine-2.3.4.zip"

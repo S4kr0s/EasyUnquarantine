@@ -7,6 +7,8 @@ cd "${0:A:h:h}"
 VERSION=${1:?usage: release-notes.sh <version>}
 awk -v head="## [$VERSION]" '
     # Notes that are only hidden HTML comments are no notes (shown stays 0).
+    # A list item, fence or ATX heading line: never part of a paragraph.
+    function block(s) { return s ~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ || s ~ /^ ? ? ?(```|~~~)/ || s ~ /^ ? ? ?#+([ \t]|$)/ }
     # Is line i part of an indented code block (indented 4+ columns, back to a blank line)?
     function code(i) { while (i >= 1 && line[i] ~ /^(    |\t)/) i--; return i < 1 || line[i] !~ /[^[:space:]]/ }
     function keep(hidden) { if (found) { line[++n] = $0; hid[n] = hidden } }
@@ -41,12 +43,12 @@ awk -v head="## [$VERSION]" '
         next
     }
     # A Setext heading (a paragraph underlined with = or -) ends the section too; its whole paragraph
-    # (every line back to a blank, hidden, list or fence line) is the heading, not notes. A line indented
-    # 4+ columns after a blank is indented code, never a paragraph: --- under it is a rule. Under a list item, a fence or a blank line, --- is a rule, not an underline.
-    found && n && /^ ? ? ?(=+|-+)[ \t]*$/ && line[n] ~ /[^[:space:]]/ && !hid[n] &&
-        line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ && line[n] !~ /^ ? ? ?(```|~~~)/ && !(line[n] ~ /^(    |\t)/ && code(n)) {
-        while (n && line[n] ~ /[^[:space:]]/ && !hid[n] && line[n] !~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ &&
-               line[n] !~ /^ ? ? ?(```|~~~)/) n--
+    # (every line back to a blank, hidden, list, fence or heading line) is the heading, not notes.
+    # Under a list item, a fence, an ATX heading (### Fixed) or a blank line, --- is a rule, not an
+    # underline. A line indented 4+ columns after a blank is indented code: --- under it is a rule too.
+    found && n && /^ ? ? ?(=+|-+)[ \t]*$/ && line[n] ~ /[^[:space:]]/ && !hid[n] && !block(line[n]) &&
+        !(line[n] ~ /^(    |\t)/ && code(n)) {
+        while (n && line[n] ~ /[^[:space:]]/ && !hid[n] && !block(line[n])) n--
         exit
     }
     found { keep() }
