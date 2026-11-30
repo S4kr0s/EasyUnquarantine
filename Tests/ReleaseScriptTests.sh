@@ -627,6 +627,7 @@ check "no notarytool call" test -z "$(grep notarytool "$CALLS")"
 
 TEST="the release bundle carries the Quick Action and the stamped versions"
 new_checkout releasebundle
+(cd "$CHECKOUT" && git init -q && git add -A && git commit -qm 1)
 ARGS="--release" run $RELEASE_ENV NOTARY_PROFILE=prof SPARKLE_PUBLIC_KEY=$PAIR_PUB SPARKLE_PRIVATE_KEY=$PAIR_PRIV
 check "exit 0" test $STATUS -eq 0
 check "Quick Action template" test -f "$CHECKOUT/build/EasyUnquarantine.app/Contents/Resources/Remove Quarantine.workflow/Contents/document.wflow"
@@ -635,6 +636,8 @@ check "SUFeedURL read back" test "$(plist SUFeedURL)" = https://github.com/S4kr0
 check "SUPublicEDKey read back" test "$(plist SUPublicEDKey)" = $PAIR_PUB
 ZIPPED=$(unzip -p "$CHECKOUT/build/release/EasyUnquarantine-1.0.0.zip" EasyUnquarantine.app/Contents/Info.plist | plutil -extract CFBundleVersion raw -o - - 2>/dev/null)
 check "the zip holds the stamped build" test "$ZIPPED" = 7
+ZIPPED=$(unzip -p "$CHECKOUT/build/release/EasyUnquarantine-1.0.0.zip" EasyUnquarantine.app/Contents/Info.plist | plutil -extract EasyUnquarantineSourceCommit raw -o - - 2>/dev/null)
+check "the zip holds the source commit" test "$ZIPPED" = "$(git -C "$CHECKOUT" rev-parse HEAD)"
 
 print "build.sh release cases: $PASSED passed, $FAILED failed"
 # PASSED and FAILED keep counting through part 2.
@@ -685,7 +688,9 @@ print -r -- "gh $*" >> "$GH_LOG"
 if [[ $1 == api ]]; then
     p=${${(M)@:#repos/*}[1]}
     case $p in
-        */commits/tags/*) git -C "$GITHUB_GIT" rev-parse -q --verify "refs/tags/${p##*/commits/tags/}^{commit}" || exit 1 ;;
+        */commits/tags/*) t=${p##*/commits/tags/}
+            if [[ -n ${GH_TAG_MOVES_TO:-} ]] && (( $(grep -c -F "commits/tags/$t" "$GH_LOG") > 1 )); then print $GH_TAG_MOVES_TO; exit 0; fi
+            git -C "$GITHUB_GIT" rev-parse -q --verify "refs/tags/${p##*/commits/tags/}^{commit}" || exit 1 ;;
         */releases) [[ -n ${GH_API_RC:-} ]] && exit $GH_API_RC; cat "$GH_RELEASES" 2>/dev/null ;;
         *) exit 1 ;;
     esac
@@ -786,6 +791,9 @@ run scripts/release-notes.sh 2.3.4
 check "notes: closing #s and trailing spaces on the heading" test "$OUTPUT" = "- Closed."
 run scripts/release-notes.sh 2.3.3
 check "notes: trailing spaces on an undated heading" test "$OUTPUT" = "- Older."
+print -r -- $'# Changelog\n\n## [Unreleased]\n```make``` runs it.\n\n## [2.3.4]\n- Real.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: ```code``` opening a paragraph is no fence" test "$OUTPUT" = "- Real."
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
@@ -1048,6 +1056,12 @@ check "publish (live): marks the release latest" contains "$(<$GH_LOG)" "--repo 
 check "publish (live): releases listed from github.com's S4kr0s/EasyUnquarantine" contains "$(<$GH_LOG)" "gh api --hostname github.com --paginate repos/S4kr0s/EasyUnquarantine/releases"
 check "publish (live): GH_HOST doesn't reach gh" test -z "$(grep -l ghe.example.com "$GH_LOG")"
 check "publish (live): notes passed" contains "$(<$GH_LOG)" "- The thing."
+# The tag moves on GitHub while the release is prepared: nothing is published.
+rm -f "$GH_LOG"; : > "$GH_RELEASES"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_TAG_MOVES_TO=0123456789abcdef0123456789abcdef01234567 scripts/publish-release.sh
+check "publish (tag moved): exit 1" test $STATUS -ne 0
+check "publish (tag moved): says so" contains "$OUTPUT" "moved while publishing"
+check "publish (tag moved): no release created" test -z "$(grep 'release create' "$GH_LOG")"
 # The first release: no release published yet.
 rm -f "$GH_LOG"; : > "$GH_RELEASES"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 scripts/publish-release.sh

@@ -85,6 +85,9 @@ git diff --quiet "$TAG_COMMIT" -- CHANGELOG.md \
 NOTES=$(mktemp)
 scripts/release-notes.sh "$VERSION" > "$NOTES"
 [[ -s $NOTES ]] || { print -u2 "publish-release: CHANGELOG.md has no notes for $VERSION"; exit 1; }
+# The tag could move on GitHub while the notes were prepared; --verify-tag only checks that it exists.
+[[ $(github_commit "v$VERSION") == "$TAG_COMMIT" ]] \
+    || { print -u2 "publish-release: $RELEASE_REPO's v$VERSION moved while publishing; it is no longer $TAG_COMMIT"; exit 1; }
 cmd=(gh release create "v$VERSION" "$ZIP" "$APPCAST" --title "EasyUnquarantine $VERSION" --notes-file "$NOTES" --verify-tag --repo "github.com/$RELEASE_REPO" --latest)
 if (( DRY_RUN )); then
     print -r -- "${(q-)cmd[@]}"

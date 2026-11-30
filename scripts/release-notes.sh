@@ -22,7 +22,8 @@ awk -v head="## [$VERSION]" '
     # Indented 4 spaces or more, a fence line is code, not a fence.
     match($0, /^ ? ? ?(```+|~~~+)/) {
         mark = substr($0, RSTART, RLENGTH); sub(/^ */, "", mark)
-        if (fence == "") { fence = mark; keep(); next }
+        # The info string of a backtick fence holds no backtick: ```x``` starts a paragraph with a code span.
+        if (fence == "" && !(mark ~ /^`/ && substr($0, RSTART + RLENGTH) ~ /`/)) { fence = mark; keep(); next }
         # mark is the whole leading run of the line, so only whitespace may follow it: "~~~ ~~~" is no closer.
         c = substr(fence, 1, 1); rest = substr($0, RSTART + RLENGTH)
         if (substr(mark, 1, 1) == c && length(mark) >= length(fence) && rest ~ /^[ \t]*$/) {
