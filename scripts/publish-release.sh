@@ -85,13 +85,22 @@ git diff --quiet "$TAG_COMMIT" -- CHANGELOG.md \
 NOTES=$(mktemp)
 scripts/release-notes.sh "$VERSION" > "$NOTES"
 [[ -s $NOTES ]] || { print -u2 "publish-release: CHANGELOG.md has no notes for $VERSION"; exit 1; }
-# The tag could move on GitHub while the notes were prepared; --verify-tag only checks that it exists.
-[[ $(github_commit "v$VERSION") == "$TAG_COMMIT" ]] \
-    || { print -u2 "publish-release: $RELEASE_REPO's v$VERSION moved while publishing; it is no longer $TAG_COMMIT"; exit 1; }
-cmd=(gh release create "v$VERSION" "$ZIP" "$APPCAST" --title "EasyUnquarantine $VERSION" --notes-file "$NOTES" --verify-tag --repo "github.com/$RELEASE_REPO" --latest)
+# Uploaded as a draft first; the tag is checked again once the assets are up (it could move while the
+# notes were prepared or the zip uploaded; --verify-tag only checks that it exists), and only then the
+# draft is published. A moved tag leaves no release: the draft is deleted (the tag itself stays).
+REPO_ARGS=(--repo "github.com/$RELEASE_REPO")
+create=(gh release create "v$VERSION" "$ZIP" "$APPCAST" --title "EasyUnquarantine $VERSION" --notes-file "$NOTES" --verify-tag $REPO_ARGS --draft)
+publish=(gh release edit "v$VERSION" --draft=false $REPO_ARGS --latest)
 if (( DRY_RUN )); then
-    print -r -- "${(q-)cmd[@]}"
+    print -r -- "${(q-)create[@]}"
+    print -r -- "${(q-)publish[@]}"
     cat "$NOTES"
-else
-    "${cmd[@]}"
+    exit 0
 fi
+"${create[@]}"
+if [[ $(github_commit "v$VERSION") != "$TAG_COMMIT" ]]; then
+    print -u2 "publish-release: $RELEASE_REPO's v$VERSION moved while publishing; it is no longer $TAG_COMMIT. Deleting the draft."
+    gh release delete "v$VERSION" $REPO_ARGS --yes
+    exit 1
+fi
+"${publish[@]}"

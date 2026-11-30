@@ -8,7 +8,9 @@ VERSION=${1:?usage: release-notes.sh <version>}
 awk -v head="## [$VERSION]" '
     # Notes that are only hidden HTML comments are no notes (shown stays 0).
     # A list item, fence or ATX heading line: never part of a paragraph.
-    function block(s) { return s ~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ || s ~ /^ ? ? ?(```|~~~)/ || s ~ /^ ? ? ?#+([ \t]|$)/ }
+    function block(s) { return s ~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ || fenceline(s) || s ~ /^ ? ? ?#+([ \t]|$)/ }
+    # A fence line: ~~~, or ``` with no backtick after its run (```x``` opens a paragraph with a code span).
+    function fenceline(s) { if (s ~ /^ ? ? ?~~~/) return 1; if (s !~ /^ ? ? ?```/) return 0; sub(/^ *`+/, "", s); return s !~ /`/ }
     # Is line i part of an indented code block (indented 4+ columns, back to a blank line)?
     function code(i) { while (i >= 1 && line[i] ~ /^(    |\t)/) i--; return i < 1 || line[i] !~ /[^[:space:]]/ }
     function keep(hidden) { if (found) { line[++n] = $0; hid[n] = hidden } }

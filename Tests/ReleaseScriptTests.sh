@@ -248,8 +248,15 @@ new_checkout keyfile
 FILEKEY=zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONML+/=
 echo "$FILEKEY" > "$CHECKOUT/sparkle_public_key"
 ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
+check "untracked key file refused" test $STATUS -ne 0
+check "says why" contains "$OUTPUT" "sparkle_public_key must be committed"
+(cd "$CHECKOUT" && git init -q && git add -A && git commit -qm 1)
+ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
 check "exit 0" test $STATUS -eq 0
 check "key from file" test "$(plist SUPublicEDKey)" = $FILEKEY
+echo "aaaa$FILEKEY" > "$CHECKOUT/sparkle_public_key"
+ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
+check "edited key file refused" test $STATUS -ne 0
 
 TEST="--require-notarization without SPARKLE_PRIVATE_KEY fails before building"
 new_checkout requirekey
@@ -797,6 +804,9 @@ check "notes: ```code``` opening a paragraph is no fence" test "$OUTPUT" = "- Re
 print -r -- $'# Changelog\n\n## [2.3.4]\n### Fixed\n---\n- Real.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: --- under an ATX subheading is a rule" test "$OUTPUT" = $'### Fixed\n---\n- Real.'
+print -r -- $'# Changelog\n\n## [2.3.4]\n\n```x``` Archive\n=======\n- Old notes.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a Setext heading opening with a code span ends an empty section" test -z "$OUTPUT"
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
@@ -1059,7 +1069,8 @@ check "publish (live): gh got the tag, both assets, --verify-tag and the repo" c
 check "publish (live): --verify-tag --repo github.com/S4kr0s/EasyUnquarantine" contains "$(<$GH_LOG)" "--verify-tag --repo github.com/S4kr0s/EasyUnquarantine"
 # The feed is releases/latest: this release has the highest build, so it must be latest whatever its
 # version or date (GitHub would otherwise keep a higher version such as v2.0.0 as latest).
-check "publish (live): marks the release latest" contains "$(<$GH_LOG)" "--repo github.com/S4kr0s/EasyUnquarantine --latest"
+check "publish (live): uploads a draft first" contains "$(<$GH_LOG)" "--repo github.com/S4kr0s/EasyUnquarantine --draft"
+check "publish (live): then publishes it as latest" contains "$(<$GH_LOG)" "gh release edit v2.3.4 --draft=false --repo github.com/S4kr0s/EasyUnquarantine --latest"
 check "publish (live): releases listed from github.com's S4kr0s/EasyUnquarantine" contains "$(<$GH_LOG)" "gh api --hostname github.com --paginate repos/S4kr0s/EasyUnquarantine/releases"
 check "publish (live): GH_HOST doesn't reach gh" test -z "$(grep -l ghe.example.com "$GH_LOG")"
 check "publish (live): notes passed" contains "$(<$GH_LOG)" "- The thing."
@@ -1068,7 +1079,9 @@ rm -f "$GH_LOG"; : > "$GH_RELEASES"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_TAG_MOVES_TO=0123456789abcdef0123456789abcdef01234567 scripts/publish-release.sh
 check "publish (tag moved): exit 1" test $STATUS -ne 0
 check "publish (tag moved): says so" contains "$OUTPUT" "moved while publishing"
-check "publish (tag moved): no release created" test -z "$(grep 'release create' "$GH_LOG")"
+check "publish (tag moved): only a draft was created" contains "$(<$GH_LOG)" "--repo github.com/S4kr0s/EasyUnquarantine --draft"
+check "publish (tag moved): the draft is never published" test -z "$(grep 'release edit' "$GH_LOG")"
+check "publish (tag moved): the draft is deleted" contains "$(<$GH_LOG)" "gh release delete v2.3.4 --repo github.com/S4kr0s/EasyUnquarantine --yes"
 # The first release: no release published yet.
 rm -f "$GH_LOG"; : > "$GH_RELEASES"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 scripts/publish-release.sh

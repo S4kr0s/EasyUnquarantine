@@ -124,7 +124,12 @@ FEED=${SPARKLE_FEED_URL:-}
 if [[ $MODE == release ]]; then
     IDENTITY=$(release_identity)
     IDENTITY_NAME=$IDENTITY
-    [[ -z $PUBLIC_KEY && -f sparkle_public_key ]] && PUBLIC_KEY=$(tr -d ' \n' < sparkle_public_key)
+    if [[ -z $PUBLIC_KEY && -f sparkle_public_key ]]; then
+        # Only the committed key: an untracked or edited file isn't the tagged source.
+        git ls-files --error-unmatch sparkle_public_key >/dev/null 2>&1 && git diff --quiet HEAD -- sparkle_public_key 2>/dev/null \
+            || die "sparkle_public_key must be committed as it is; commit it or set SPARKLE_PUBLIC_KEY"
+        PUBLIC_KEY=$(tr -d ' \n' < sparkle_public_key)
+    fi
     [[ -n $PUBLIC_KEY ]] || die "release builds need the Sparkle public key: set SPARKLE_PUBLIC_KEY or commit sparkle_public_key"
     FEED=${FEED:-$DEFAULT_FEED}
     [[ $FEED =~ '^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?(/|$)' ]] || die "release builds need an https feed, got '$FEED'"
