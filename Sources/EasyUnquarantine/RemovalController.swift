@@ -28,11 +28,11 @@ import UnquarantineCore
     private var tail: Task<Void, Never>?
 
     /// `finished` runs after this batch's report is visible (or the warning was cancelled).
-    func enqueue(_ urls: [URL], finished: @escaping () -> Void) {
+    /// `identities`: which object each path named when it arrived (`AdminRemoval.identity(of:)`). Both passes
+    /// change only that object, even if the path is swapped while the warning or an earlier batch is still open.
+    func enqueue(_ urls: [URL], identities: [String?], finished: @escaping () -> Void) {
+        precondition(urls.count == identities.count)
         pending += 1
-        // Which object each path names now, as it arrives: both passes change only that object, even if the
-        // path is swapped while the warning or an earlier batch is still open.
-        let identities = urls.map(AdminRemoval.identity)
         let previous = tail
         tail = Task { [self] in
             await previous?.value

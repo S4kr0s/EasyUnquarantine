@@ -64,14 +64,14 @@ import UnquarantineCore
     /// One drop can arrive as several open calls; they become one batch (one warning check, one summary).
     /// Only open requests from outside (Finder, the Dock, the Quick Action) are collected; a window drop or a
     /// choice in the panel is one batch already and never mixes with them.
-    private lazy var collector: OpenCollector = OpenCollector { [unowned self] urls in process(urls) }
+    private lazy var collector: OpenCollector = OpenCollector { [unowned self] urls, identities in process(urls, identities: identities) }
 
     func open(_ urls: [URL]) {
         collector.add(urls)
     }
 
-    private func process(_ urls: [URL]) {
-        removal.enqueue(urls) { [weak self] in
+    private func process(_ urls: [URL], identities: [String?]? = nil) {
+        removal.enqueue(urls, identities: identities ?? urls.map(AdminRemoval.identity)) { [weak self] in
             guard let self, droplet, removal.isIdle, !collector.isCollecting else { return }
             NSApp.terminate(nil)
         }

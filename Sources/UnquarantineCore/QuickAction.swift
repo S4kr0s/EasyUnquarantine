@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The Finder Quick Action "Remove Quarantine": a workflow in ~/Library/Services whose only job is
@@ -98,14 +99,16 @@ public struct QuickAction {
         return parameters
     }
 
-    /// The AppleScript-era workflow from this project's first version removed quarantine itself. Only its own
-    /// body (quickaction.zsh, embedded by the old build.sh) counts: another workflow that runs `xattr` is someone
-    /// else's and is never replaced at launch.
+    /// SHA-256 of the AppleScript-era workflow's shell body: quickaction.zsh from this project's first version,
+    /// which its build.sh embedded with `$(cat quickaction.zsh)` (trailing newlines dropped). There was one.
+    static let legacyCommandSHA256 = "ff181854c62c52b226489991662e1df1fbcbe9a7ab5b1894d0b9ec30e717df1d"
+
+    /// Only that exact body counts: any change, even one line, makes the workflow someone else's, and someone
+    /// else's workflow is never replaced at launch.
     static func isLegacy(command: String) -> Bool {
-        command.hasPrefix(#"# Body of the "Remove Quarantine" Finder Quick Action"#)
-            && command.contains("/usr/bin/xattr -dr com.apple.quarantine")
-            && command.contains(#"with title "Unquarantine""#)
-            && !command.contains("de.sakros.EasyUnquarantine")
+        var body = Substring(command)
+        while body.hasSuffix("\n") { body = body.dropLast() }
+        return SHA256.hash(data: Data(body.utf8)).map { String(format: "%02x", $0) }.joined() == legacyCommandSHA256
     }
 
     public static func flushServices() {

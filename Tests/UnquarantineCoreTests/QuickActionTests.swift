@@ -50,6 +50,10 @@ final class QuickActionTests: FixtureTestCase {
         // Someone else's workflow that also runs xattr is not this project's old one.
         XCTAssertFalse(QuickAction.isLegacy(command: #"for f in "$@"; do /usr/bin/xattr -dr com.apple.quarantine "$f"; done"#))
         XCTAssertFalse(QuickAction.isLegacy(command: #"echo "xattr -dr com.apple.quarantine""#))
+        // The old body with one line added is someone's customization.
+        let legacy = QuickAction.command(of: legacyFixture) ?? ""
+        XCTAssertFalse(QuickAction.isLegacy(command: legacy + "\necho done >> ~/log.txt"))
+        XCTAssertFalse(QuickAction.isLegacy(command: "echo start\n" + legacy))
     }
 
     // 7e. Install into (a temp) Services folder, then Remove.
