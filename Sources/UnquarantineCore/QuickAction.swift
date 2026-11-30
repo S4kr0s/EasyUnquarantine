@@ -32,7 +32,8 @@ public struct QuickAction {
         guard occupied else { return .notInstalled }
         let command = Self.command(of: installedURL) ?? ""
         if isOurs { return Self.services(of: installedURL) == Self.services(of: template) ? .installed : .other }
-        if Self.isLegacy(command: command) { return .legacy }
+        // The old workflow declared the same service as the template; one whose input was changed is someone's.
+        if Self.isLegacy(command: command), Self.services(of: installedURL) == Self.services(of: template) { return .legacy }
         return .other
     }
 

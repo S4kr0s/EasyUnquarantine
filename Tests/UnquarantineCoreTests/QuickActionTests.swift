@@ -186,6 +186,23 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(trashed, [])
     }
 
+    // The old workflow set to receive only folders in Automator is theirs now too.
+    func testLegacyWorkflowWithChangedInputIsLeftAlone() throws {
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        let url = quickAction.installedURL.appendingPathComponent("Contents/Info.plist")
+        var plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as! [String: Any]
+        var declared = plist["NSServices"] as! [[String: Any]]
+        declared[0]["NSSendFileTypes"] = ["public.folder"]
+        plist["NSServices"] = declared
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: url)
+
+        XCTAssertEqual(quickAction.state, .other)
+        let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+        XCTAssertFalse(try cleanup.replaceLegacyQuickAction())
+        XCTAssertEqual(trashed, [])
+    }
+
     // 7f. Someone else's workflow with the same name is left alone.
     func testOtherWorkflowIsLeftAlone() throws {
         let other = quickAction.installedURL.appendingPathComponent("Contents")
