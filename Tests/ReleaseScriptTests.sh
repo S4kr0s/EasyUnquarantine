@@ -703,7 +703,8 @@ if [[ $1 == api ]]; then
     esac
     exit 0
 fi
-if [[ $1 == release && $2 == view ]]; then
+if [[ $1 == release && $2 == edit && -n ${GH_EDIT_RC:-} ]] && exit $GH_EDIT_RC
+[[ $1 == release && $2 == view ]]; then
     if grep -q "release create" "$GH_LOG"; then print ${GH_IS_DRAFT:-true}; else print ${GH_DRAFT_BEFORE:-false}; fi
     exit 0
 fi
@@ -817,6 +818,9 @@ check "notes: --- under a wrapped list item is a rule" test "$OUTPUT" = $'- A lo
 print -r -- $'# Changelog\n\n## [2.3.4]\n> Important change.\n---\n- Fixed.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: --- under a block quote is a rule" test "$OUTPUT" = $'> Important change.\n---\n- Fixed.'
+print -r -- $'# Changelog\r\n\r\n## [2.3.4]\r\n```\r\n## [9.9]\r\n```\r\n- New.\r\n\r\n## [2.3.3]\r\n- Old.\r' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a CRLF changelog closes its fence and stops at the next version" test "$OUTPUT" = $'```\n## [9.9]\n```\n- New.'
 print -r -- $'# Changelog\n\n##\t[2.3.4]\n- Tabbed.\n\n#\tOther\n- Not notes.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a tab version heading counts, a tab # heading ends it" test "$OUTPUT" = "- Tabbed."
@@ -1110,6 +1114,11 @@ rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_IS_DRAFT=true scripts/publish-release.sh
 check "publish (failed upload): exit 1" test $STATUS -ne 0
 check "publish (failed upload): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh release delete v2.3.4"
+# GitHub rejects the final publish: the draft goes, so rerunning the workflow starts clean.
+rm -f "$GH_LOG"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_EDIT_RC=1 scripts/publish-release.sh
+check "publish (failed publish): exit 1" test $STATUS -ne 0
+check "publish (failed publish): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh release delete v2.3.4"
 # A draft someone saved for the tag before the run: refused, and neither replaced nor deleted.
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_DRAFT_BEFORE=true scripts/publish-release.sh

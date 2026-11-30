@@ -108,4 +108,5 @@ if [[ $(github_commit "v$VERSION") != "$TAG_COMMIT" ]]; then
     drop_draft
     exit 1
 fi
-"${publish[@]}"
+# A failed publish leaves no draft behind, so a rerun of the workflow starts clean.
+"${publish[@]}" || { print -u2 "publish-release: publishing the draft failed; deleting it"; drop_draft; exit 1; }

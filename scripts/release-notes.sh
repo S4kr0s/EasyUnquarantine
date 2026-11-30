@@ -16,6 +16,8 @@ awk -v head="## [$VERSION]" '
     function keep(hidden) { if (found) { line[++n] = $0; hid[n] = hidden } }
     # A heading inside an HTML comment block (a line starting with <!--, up to the line with -->) is a
     # hidden draft, not a section; fences there are not fences. An inline <!-- hides no heading.
+    # A CRLF changelog: the CR is not part of the line (a fence or heading must still match).
+    { sub(/\r$/, "") }
     comment { if (index($0, "-->")) comment = 0; keep(1); next }
     fence == "" && /^ ? ? ?<!--/ {
         if (!index(substr($0, index($0, "<!--") + 4), "-->")) comment = 1
