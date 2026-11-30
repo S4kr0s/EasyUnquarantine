@@ -24,7 +24,11 @@ import UnquarantineCore
         window?.makeKeyAndOrderFront(nil)
     }
 
-    func install() { model.install() }
+    /// The first-launch offer: the model may hold a state from an earlier visit to Settings.
+    func install() {
+        model.refresh()
+        model.install()
+    }
 }
 
 @MainActor final class QuickActionModel: ObservableObject {
