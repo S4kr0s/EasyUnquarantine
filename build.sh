@@ -82,7 +82,7 @@ if (( INSTALL )); then
     OLD=$(mktemp -d "$DEST/.EasyUnquarantine.app.old.XXXXXX") || { rm -rf "$STAGED"; die "couldn't make a folder in $DEST; the installed app is unchanged"; }
     # Interrupted between the two moves, put the old app back.
     trap '[[ -e $TARGET || ! -e $OLD/EasyUnquarantine.app ]] || mv "$OLD/EasyUnquarantine.app" "$TARGET"; exit 130' INT TERM HUP
-    if [[ -e $TARGET ]]; then mv "$TARGET" "$OLD/" || { rm -rf "$STAGED"; die "couldn't move the installed app aside; it is unchanged"; }; fi
+    if [[ -e $TARGET || -L $TARGET ]]; then mv "$TARGET" "$OLD/" || { rm -rf "$STAGED"; die "couldn't move the installed app aside; it is unchanged"; }; fi
     mv "$STAGED" "$TARGET" || { mv "$OLD/EasyUnquarantine.app" "$TARGET"; die "couldn't move the new app into place; the old one is back"; }
     trap - INT TERM HUP
     rm -rf "$OLD" 2>/dev/null || echo "warning: couldn't delete the old app at $OLD" >&2

@@ -135,7 +135,8 @@ public struct AdminRemoval {
         guard !pairs.isEmpty else { return outcomes }
 
         let data = Self.request(for: pairs)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("EasyUnquarantine-\(UUID().uuidString)")
+        // Next to root's folder, so root can hard-link the request (a TMPDIR on another volume couldn't be).
+        let folder = URL(fileURLWithPath: tools.tempParent).appendingPathComponent("EasyUnquarantine-\(UUID().uuidString)")
         let requestURL = folder.appendingPathComponent("request")
         defer { try? FileManager.default.removeItem(at: folder) }
         do {

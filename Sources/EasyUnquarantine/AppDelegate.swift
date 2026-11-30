@@ -29,8 +29,11 @@ import UnquarantineCore
 
     // Items that arrive before launch finishes are what the app was launched for.
     func application(_ application: NSApplication, open urls: [URL]) {
+        // Only files: a web URL's path must never name a local item.
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return }
         if !didFinishLaunching { droplet = true }
-        open(urls)
+        open(files)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

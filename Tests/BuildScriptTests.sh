@@ -89,6 +89,10 @@ check "a locked old app never leaves half an app" '[[ $STATUS == 0 && $OUT == *"
 run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true -- --install
 check "an undeletable old copy doesn't block the next install" '[[ $STATUS == 0 && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine ]]'
 chflags -R nouchg "$DEST"
+# A dangling symlink where the app goes is moved aside like an app.
+rm -rf "$DEST/EasyUnquarantine.app"; ln -s "$ROOT/nowhere" "$DEST/EasyUnquarantine.app"
+run BUILD_NUMBER=7 CODESIGN_IDENTITIES="" INSTALL_DIR="$DEST" PKILL=true OPEN=true -- --install
+check "--install replaces a dangling symlink" '[[ $STATUS == 0 && ! -L $DEST/EasyUnquarantine.app && -x $DEST/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine ]]'
 
 # Optional: the real build in this checkout is an arm64 binary.
 if [[ ${REAL_BUILD:-0} == 1 ]]; then
