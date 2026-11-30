@@ -1,0 +1,104 @@
+import Darwin
+import Foundation
+
+/// The extended attribute macOS sets on downloaded items. Gatekeeper checks items that carry it.
+public let quarantineAttribute = "com.apple.quarantine"
+
+/// What happened to one chosen item (a file, folder or bundle with everything inside it).
+public enum ItemOutcome: Equatable, Sendable {
+    /// The item or something inside it was quarantined, and now nothing is.
+    case removed
+    /// Nothing in the item was quarantined.
+    case notQuarantined
+    /// Some entry could not be changed or read with this user's rights; the admin retry may succeed.
+    case needsAdmin
+    /// The user cancelled the admin prompt.
+    case cancelled
+    /// Removal failed for another reason (errno, or 0 when only the admin pass reported a failure).
+    case failed(Int32)
+
+    public var succeeded: Bool { self == .removed || self == .notQuarantined }
+}
+
+/// Removes the quarantine attribute with this process's rights. Symlinks are never followed:
+/// a link inside a folder loses its own attribute, its target keeps its own.
+public enum QuarantineRemover {
+    public static func remove(_ url: URL) -> ItemOutcome { remove(url, beforeLstat: { _ in }) }
+
+    /// `beforeLstat` runs between reading a folder entry and looking at it (tests remove entries there).
+    static func remove(_ url: URL, beforeLstat: (String) -> Void) -> ItemOutcome {
+        let path = url.path
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return .failed(errno) }
+
+        var sawQuarantine = false
+        var needsAdmin = false
+        var failure: Int32?
+
+        func handle(_ entry: String) {
+            switch removeAttribute(at: entry) {
+            case .removed: sawQuarantine = true
+            case .absent: break
+            case .denied: needsAdmin = true
+            case .error(let code): failure = failure ?? code
+            }
+        }
+
+        handle(path)
+        if (info.st_mode & S_IFMT) == S_IFDIR {
+            for result in walk(path, beforeLstat: beforeLstat) {
+                switch result {
+                case .entry(let entry): handle(entry)
+                case .error(let code):
+                    if code == EACCES || code == EPERM { needsAdmin = true } else { failure = failure ?? code }
+                }
+            }
+        }
+
+        if needsAdmin { return .needsAdmin }
+        if let failure { return .failed(failure) }
+        return sawQuarantine ? .removed : .notQuarantined
+    }
+
+    enum AttributeResult: Equatable { case removed, absent, denied, error(Int32) }
+
+    static func removeAttribute(at path: String) -> AttributeResult {
+        if removexattr(path, quarantineAttribute, XATTR_NOFOLLOW) == 0 { return .removed }
+        switch errno {
+        case ENOATTR: return .absent
+        case EACCES, EPERM: return .denied
+        case let code: return .error(code)
+        }
+    }
+
+    enum WalkResult { case entry(String), error(Int32) }
+
+    /// Every entry below `root` (not `root` itself), without following symlinks. Unreadable
+    /// folders and entries that vanish mid-walk are reported as errors, never skipped silently.
+    static func walk(_ root: String, beforeLstat: (String) -> Void = { _ in }) -> [WalkResult] {
+        var results: [WalkResult] = []
+        var pending = [root]
+        while let folder = pending.popLast() {
+            guard let dir = opendir(folder) else { results.append(.error(errno)); continue }
+            defer { closedir(dir) }
+            while true {
+                errno = 0
+                guard let entry = readdir(dir) else {
+                    if errno != 0 { results.append(.error(errno)) }
+                    break
+                }
+                let name = withUnsafeBytes(of: entry.pointee.d_name) { raw in
+                    String(decoding: raw.prefix(Int(entry.pointee.d_namlen)), as: UTF8.self)
+                }
+                if name == "." || name == ".." { continue }
+                let child = folder.hasSuffix("/") ? folder + name : folder + "/" + name
+                beforeLstat(child)
+                var info = stat()
+                guard lstat(child, &info) == 0 else { results.append(.error(errno)); continue }
+                results.append(.entry(child))
+                if (info.st_mode & S_IFMT) == S_IFDIR { pending.append(child) }
+            }
+        }
+        return results
+    }
+}

@@ -1,17 +1,73 @@
 #!/bin/zsh
-# Builds and installs both pieces:
-#   /Applications/Unquarantine.app                     (drag-and-drop app)
-#   ~/Library/Services/Remove Quarantine.workflow      (Finder right-click > Quick Actions)
-set -e
+# Builds build/EasyUnquarantine.app (Apple Silicon, macOS 15 or later).
+#
+#   ./build.sh             development build, signed with your Apple Development identity if you have one
+#   ./build.sh --install   the same, then installs and launches /Applications/EasyUnquarantine.app
+#
+# Test hooks: CODESIGN_IDENTITIES (replaces `security find-identity` output), EASYUNQUARANTINE_PREBUILT_BINARY
+# (skips `swift build`), BUILD_NUMBER (CFBundleVersion instead of the commit count), CODESIGN (replaces codesign).
+set -euo pipefail
 cd "${0:A:h}"
 
-osacompile -o /Applications/Unquarantine.app Unquarantine.applescript
+die() { print -u2 "build.sh: $*"; exit 1; }
 
-W=~/Library/Services/"Remove Quarantine.workflow"
-rm -rf "$W"
-mkdir -p "$W/Contents"
-cp workflow/Info.plist workflow/document.wflow "$W/Contents/"
-plutil -replace actions.0.action.ActionParameters.COMMAND_STRING -string "$(cat quickaction.zsh)" "$W/Contents/document.wflow"
-plutil -convert xml1 "$W/Contents/document.wflow"
-/System/Library/CoreServices/pbs -flush 2>/dev/null || true
-echo "Installed Unquarantine.app and the 'Remove Quarantine' Quick Action."
+INSTALL=0
+for arg in "$@"; do
+    case $arg in
+        --install) INSTALL=1 ;;
+        *) die "unknown option $arg" ;;
+    esac
+done
+
+# --- Version -----------------------------------------------------------------
+VERSION=0.0.0
+if [[ -n ${BUILD_NUMBER:-} ]]; then
+    BUILD=$BUILD_NUMBER
+else
+    BUILD=$(git rev-list --count HEAD 2>/dev/null) || die "no git history for the build number; set BUILD_NUMBER"
+fi
+[[ $BUILD =~ '^[0-9]+$' ]] || die "build number must be a whole number, got '$BUILD'"
+
+# --- Tools and signing identity -----------------------------------------------
+CODESIGN_CMD=(${CODESIGN:-codesign})
+identities() { print -r -- "${CODESIGN_IDENTITIES-$(security find-identity -v -p codesigning)}"; }
+# Apple Development first; a Mac with only a Developer ID signs with that rather than ad hoc.
+dev_identity() {
+    local all=$(identities)
+    local id=$(print -r -- "$all" | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)
+    [[ -n $id ]] || id=$(print -r -- "$all" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
+    print -r -- "$id"
+}
+IDENTITY=$(dev_identity)
+
+# --- Compile and assemble ------------------------------------------------------
+APP=build/EasyUnquarantine.app
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+if [[ -n ${EASYUNQUARANTINE_PREBUILT_BINARY:-} ]]; then
+    cp "$EASYUNQUARANTINE_PREBUILT_BINARY" "$APP/Contents/MacOS/EasyUnquarantine"
+else
+    swift build -c release --arch arm64 --product EasyUnquarantine
+    BIN_DIR=$(swift build -c release --arch arm64 --show-bin-path)
+    cp "$BIN_DIR/EasyUnquarantine" "$APP/Contents/MacOS/EasyUnquarantine"
+fi
+
+# The UI text and the Quick Action template. (No Bundle.module: it would point at the build folder.)
+cp -R Resources/*.lproj "Resources/Remove Quarantine.workflow" "$APP/Contents/Resources/"
+
+PLIST=$APP/Contents/Info.plist
+cp Info.plist "$PLIST"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $BUILD" "$PLIST"
+
+# --- Sign ------------------------------------------------------------------------
+"${CODESIGN_CMD[@]}" --force --options runtime --sign "${IDENTITY:--}" "$APP"
+echo "Built $APP $VERSION ($BUILD), signed with: ${IDENTITY:-ad-hoc}"
+
+if (( INSTALL )); then
+    pkill -x EasyUnquarantine || true
+    rm -rf /Applications/EasyUnquarantine.app
+    cp -R "$APP" /Applications/
+    open /Applications/EasyUnquarantine.app
+    echo "Installed and launched /Applications/EasyUnquarantine.app"
+fi

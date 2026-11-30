@@ -1,0 +1,116 @@
+import Foundation
+
+/// The Finder Quick Action "Remove Quarantine": a workflow in ~/Library/Services whose only job is
+/// `open -b de.sakros.EasyUnquarantine "$@"`, so the warning, prompt and report all come from the app.
+public struct QuickAction {
+    public static let workflowName = "Remove Quarantine.workflow"
+
+    /// The workflow bundled in the app (`Contents/Resources/Remove Quarantine.workflow`).
+    public let template: URL
+    /// Normally `~/Library/Services`.
+    public let servicesFolder: URL
+    /// Refreshes the Services menu after a change (`pbs -flush`).
+    public var refresh: () -> Void = QuickAction.flushServices
+
+    public init(template: URL, servicesFolder: URL = QuickAction.userServicesFolder) {
+        self.template = template
+        self.servicesFolder = servicesFolder
+    }
+
+    public static var userServicesFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Services", isDirectory: true)
+    }
+
+    public var installedURL: URL { servicesFolder.appendingPathComponent(Self.workflowName, isDirectory: true) }
+
+    public enum State: Equatable { case notInstalled, installed, legacy, other }
+
+    public var state: State {
+        guard FileManager.default.fileExists(atPath: installedURL.path) else { return .notInstalled }
+        let command = Self.command(of: installedURL) ?? ""
+        if command == Self.command(of: template) { return .installed }
+        if Self.isLegacy(command: command) { return .legacy }
+        return .other
+    }
+
+    public func install() throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: servicesFolder, withIntermediateDirectories: true)
+        if fm.fileExists(atPath: installedURL.path) { try fm.removeItem(at: installedURL) }
+        try fm.copyItem(at: template, to: installedURL)
+        refresh()
+    }
+
+    public func remove() throws {
+        guard FileManager.default.fileExists(atPath: installedURL.path) else { return }
+        try FileManager.default.removeItem(at: installedURL)
+        refresh()
+    }
+
+    /// The shell script of a workflow's "Run Shell Script" action.
+    static func command(of workflow: URL) -> String? {
+        let url = workflow.appendingPathComponent("Contents/document.wflow")
+        guard let data = try? Data(contentsOf: url),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let actions = plist["actions"] as? [[String: Any]] else { return nil }
+        for action in actions {
+            if let inner = action["action"] as? [String: Any],
+               let parameters = inner["ActionParameters"] as? [String: Any],
+               let command = parameters["COMMAND_STRING"] as? String { return command }
+        }
+        return nil
+    }
+
+    /// The AppleScript-era workflow from this project's first version removed quarantine itself.
+    static func isLegacy(command: String) -> Bool {
+        command.contains("xattr -dr com.apple.quarantine") && !command.contains("de.sakros.EasyUnquarantine")
+    }
+
+    public static func flushServices() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/System/Library/CoreServices/pbs")
+        process.arguments = ["-flush"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+        process.waitUntilExit()
+    }
+}
+
+/// Upgrades from the AppleScript version: its Quick Action is replaced by the app's at once (it would
+/// otherwise keep removing quarantine without the warning); its old app is offered for the Trash once.
+public struct LegacyCleanup {
+    public static let offeredTrashKey = "OfferedLegacyAppTrash"
+    public let quickAction: QuickAction
+    /// Normally /Applications/Unquarantine.app.
+    public let legacyApp: URL
+    let defaults: UserDefaults
+
+    public init(quickAction: QuickAction,
+                legacyApp: URL = URL(fileURLWithPath: "/Applications/Unquarantine.app", isDirectory: true),
+                defaults: UserDefaults = .standard) {
+        self.quickAction = quickAction
+        self.legacyApp = legacyApp
+        self.defaults = defaults
+    }
+
+    /// Replaces the legacy Quick Action. Returns true when it did. Leaves any other workflow alone.
+    @discardableResult
+    public func replaceLegacyQuickAction() throws -> Bool {
+        guard quickAction.state == .legacy else { return false }
+        try quickAction.install()
+        return true
+    }
+
+    /// The old droplet, recognised by its name and its compiled AppleScript.
+    public var legacyAppPresent: Bool {
+        FileManager.default.fileExists(atPath: legacyApp.appendingPathComponent("Contents/Resources/Scripts/main.scpt").path)
+    }
+
+    public var shouldOfferTrash: Bool { legacyAppPresent && !defaults.bool(forKey: Self.offeredTrashKey) }
+    public func recordTrashOffered() { defaults.set(true, forKey: Self.offeredTrashKey) }
+
+    public func moveLegacyAppToTrash() throws {
+        try FileManager.default.trashItem(at: legacyApp, resultingItemURL: nil)
+    }
+}

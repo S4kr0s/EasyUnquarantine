@@ -1,0 +1,120 @@
+import Darwin
+import Foundation
+import XCTest
+@testable import UnquarantineCore
+
+final class QuarantineRemoverTests: FixtureTestCase {
+    // 1. Awkward names are removed; other attributes stay; nothing is ever run.
+    func testAwkwardNames() throws {
+        for name in Self.awkwardNames {
+            let url = try file(name)
+            setAttribute("com.example.keep", on: url)
+            XCTAssertEqual(QuarantineRemover.remove(url), .removed, name)
+            XCTAssertFalse(isQuarantined(url), name)
+            XCTAssertTrue(hasAttribute("com.example.keep", url), name)
+        }
+        XCTAssertFalse(pwned)
+    }
+
+    // 2. A folder and an .app-shaped bundle are cleared all the way down.
+    func testFolderAndBundle() throws {
+        let app = try folder("Thing.app")
+        let macOS = try folder("Contents/MacOS", in: app)
+        let contents = app.appendingPathComponent("Contents")
+        try quarantine(contents)
+        let binary = try file("Thing", in: macOS)
+        let plist = try file("Info.plist", in: contents)
+        let plain = try folder("plain", quarantined: false)
+        let deep = try file("deep", in: try folder("a/b/c", in: plain))
+
+        XCTAssertEqual(QuarantineRemover.remove(app), .removed)
+        for url in [app, contents, macOS, binary, plist] { XCTAssertFalse(isQuarantined(url), url.path) }
+        XCTAssertEqual(QuarantineRemover.remove(plain), .removed)
+        XCTAssertFalse(isQuarantined(deep))
+    }
+
+    // 3. A symlink loses its own flag; its target outside keeps its own.
+    func testSymlinkTargetKeepsQuarantine() throws {
+        let outside = try file("outside")
+        let box = try folder("box", quarantined: false)
+        let link = box.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        try quarantine(link)
+        let folderLink = box.appendingPathComponent("folder link")
+        let outsideFolder = try folder("outside folder")
+        try FileManager.default.createSymbolicLink(at: folderLink, withDestinationURL: outsideFolder)
+
+        XCTAssertEqual(QuarantineRemover.remove(box), .removed)
+        XCTAssertFalse(isQuarantined(link))
+        XCTAssertTrue(isQuarantined(outside))
+        XCTAssertTrue(isQuarantined(outsideFolder))
+        XCTAssertEqual(QuarantineRemover.remove(link), .notQuarantined)
+        XCTAssertTrue(isQuarantined(outside))
+    }
+
+    // 4. Not quarantined, missing, mixed.
+    func testOutcomes() throws {
+        let clean = try file("clean", quarantined: false)
+        let dirty = try file("dirty")
+        let missing = root.appendingPathComponent("missing")
+        XCTAssertEqual(QuarantineRemover.remove(clean), .notQuarantined)
+        XCTAssertEqual(QuarantineRemover.remove(dirty), .removed)
+        XCTAssertEqual(QuarantineRemover.remove(dirty), .notQuarantined)
+        XCTAssertEqual(QuarantineRemover.remove(missing), .failed(ENOENT))
+        XCTAssertTrue(ItemOutcome.removed.succeeded)
+        XCTAssertTrue(ItemOutcome.notQuarantined.succeeded)
+        XCTAssertFalse(ItemOutcome.needsAdmin.succeeded)
+        XCTAssertFalse(ItemOutcome.cancelled.succeeded)
+        XCTAssertFalse(ItemOutcome.failed(EIO).succeeded)
+    }
+
+    // 5. Many items, and a big folder, in reasonable time.
+    func testManyItemsAndBigFolder() throws {
+        let items = try (0..<200).map { try file("item \($0)") }
+        let big = try folder("big", quarantined: false)
+        for index in 0..<5_000 { try file("f\(index)", in: big) }
+
+        let start = Date()
+        XCTAssertTrue(items.map(QuarantineRemover.remove).allSatisfy { $0 == .removed })
+        XCTAssertEqual(QuarantineRemover.remove(big), .removed)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
+        XCTAssertFalse(items.contains(where: isQuarantined))
+        XCTAssertFalse(isQuarantined(big.appendingPathComponent("f4999")))
+    }
+
+    // 6. What this user can't change asks for the admin retry, without a password prompt.
+    func testNeedsAdmin() throws {
+        let locked = try file("locked")
+        XCTAssertEqual(chflags(locked.path, UInt32(UF_IMMUTABLE)), 0)
+        XCTAssertEqual(QuarantineRemover.remove(locked), .needsAdmin)
+        XCTAssertTrue(isQuarantined(locked))
+
+        let readOnly = try folder("read-only")
+        chmod(readOnly, 0o555)
+        XCTAssertEqual(QuarantineRemover.remove(readOnly), .needsAdmin)
+        XCTAssertTrue(isQuarantined(readOnly))
+
+        let readOnlyFile = try file("read-only file")
+        chmod(readOnlyFile, 0o444)
+        XCTAssertEqual(QuarantineRemover.remove(readOnlyFile), .needsAdmin)
+    }
+
+    // 7b. An unreadable subfolder is never reported as done; a vanished entry is a failure.
+    func testTraversalErrors() throws {
+        let outer = try folder("outer", quarantined: false)
+        try file("visible", in: outer)
+        let hidden = try folder("hidden", in: outer, quarantined: false)
+        let inner = try file("inner", in: hidden)
+        chmod(hidden, 0o000)
+        XCTAssertEqual(QuarantineRemover.remove(outer), .needsAdmin)
+        chmod(hidden, 0o755)
+        XCTAssertTrue(isQuarantined(inner))
+
+        let shaky = try folder("shaky", quarantined: false)
+        let doomed = try file("doomed", in: shaky)
+        let outcome = QuarantineRemover.remove(shaky, beforeLstat: { path in
+            if path == doomed.path { unlink(path) }
+        })
+        XCTAssertEqual(outcome, .failed(ENOENT))
+    }
+}

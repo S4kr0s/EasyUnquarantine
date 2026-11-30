@@ -1,0 +1,98 @@
+import Foundation
+import XCTest
+@testable import UnquarantineCore
+
+/// Only ever against temp folders: the real ~/Library/Services and /Applications are never touched.
+final class QuickActionTests: FixtureTestCase {
+    private var services: URL!
+    private var flushes = 0
+    private var defaults: UserDefaults!
+    private var suite: String!
+    private let template = packageRoot.appendingPathComponent("Resources/Remove Quarantine.workflow")
+    private let legacyFixture = packageRoot.appendingPathComponent("Tests/UnquarantineCoreTests/Fixtures/Legacy Remove Quarantine.workflow")
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        services = root.appendingPathComponent("Library/Services")
+        suite = "UnquarantineTests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDownWithError() throws {
+        defaults.removePersistentDomain(forName: suite)
+        try super.tearDownWithError()
+    }
+
+    private var quickAction: QuickAction {
+        var action = QuickAction(template: template, servicesFolder: services)
+        action.refresh = { [unowned self] in flushes += 1 }
+        return action
+    }
+
+    func testTemplateOnlyOpensTheApp() {
+        XCTAssertEqual(QuickAction.command(of: template), #"exec /usr/bin/open -b de.sakros.EasyUnquarantine "$@""#)
+        XCTAssertTrue(QuickAction.isLegacy(command: QuickAction.command(of: legacyFixture) ?? ""))
+        XCTAssertFalse(QuickAction.isLegacy(command: QuickAction.command(of: template) ?? ""))
+    }
+
+    // 7e. Install into (a temp) Services folder, then Remove.
+    func testInstallAndRemove() throws {
+        XCTAssertEqual(quickAction.state, .notInstalled)
+        try quickAction.install()
+        XCTAssertEqual(quickAction.state, .installed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: services.appendingPathComponent("Remove Quarantine.workflow/Contents/document.wflow").path))
+        try quickAction.remove()
+        XCTAssertEqual(quickAction.state, .notInstalled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: quickAction.installedURL.path))
+        XCTAssertEqual(flushes, 2, "the Services menu is refreshed after each change")
+    }
+
+    // 7f. The AppleScript version's workflow is replaced at launch whatever the user answers to the offer.
+    func testLegacyQuickActionIsReplaced() throws {
+        try FileManager.default.createDirectory(at: services, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: legacyFixture, to: quickAction.installedURL)
+        XCTAssertEqual(quickAction.state, .legacy)
+        let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+        QuickActionOffer(defaults: defaults).recordOffered()   // "Not now"
+        XCTAssertTrue(try cleanup.replaceLegacyQuickAction())
+        XCTAssertEqual(quickAction.state, .installed)
+        XCTAssertFalse(try cleanup.replaceLegacyQuickAction(), "only once")
+    }
+
+    // 7f. Someone else's workflow with the same name is left alone.
+    func testOtherWorkflowIsLeftAlone() throws {
+        let other = quickAction.installedURL.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: template.appendingPathComponent("Contents/document.wflow"),
+                                         to: other.appendingPathComponent("document.wflow"))
+        let wflow = other.appendingPathComponent("document.wflow")
+        var plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: wflow), format: nil) as! [String: Any]
+        var actions = plist["actions"] as! [[String: Any]]
+        var action = actions[0]["action"] as! [String: Any]
+        var parameters = action["ActionParameters"] as! [String: Any]
+        parameters["COMMAND_STRING"] = "say hello"
+        action["ActionParameters"] = parameters; actions[0]["action"] = action; plist["actions"] = actions
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: wflow)
+
+        XCTAssertEqual(quickAction.state, .other)
+        let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: root.appendingPathComponent("Unquarantine.app"), defaults: defaults)
+        XCTAssertFalse(try cleanup.replaceLegacyQuickAction())
+        XCTAssertEqual(QuickAction.command(of: quickAction.installedURL), "say hello")
+    }
+
+    // 7f. The old droplet is offered for the Trash once and never removed without asking.
+    func testLegacyAppOffer() throws {
+        let app = root.appendingPathComponent("Unquarantine.app")
+        let cleanup = LegacyCleanup(quickAction: quickAction, legacyApp: app, defaults: defaults)
+        XCTAssertFalse(cleanup.shouldOfferTrash, "no app, no offer")
+        let scripts = try folder("Contents/Resources/Scripts", in: app, quarantined: false)
+        try file("main.scpt", in: scripts, quarantined: false)
+        XCTAssertTrue(cleanup.shouldOfferTrash)
+        cleanup.recordTrashOffered()   // "Keep"
+        XCTAssertFalse(cleanup.shouldOfferTrash)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: app.path), "kept")
+
+        let other = try folder("Other.app", quarantined: false)
+        XCTAssertFalse(LegacyCleanup(quickAction: quickAction, legacyApp: other, defaults: defaults).legacyAppPresent)
+    }
+}

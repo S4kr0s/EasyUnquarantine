@@ -1,0 +1,100 @@
+import AppKit
+import EasyKit
+import SwiftUI
+import UnquarantineCore
+
+/// Settings: the Finder Quick Action. (Updates are added with the release work.)
+@MainActor final class SettingsWindowController {
+    private let model: QuickActionModel
+    private var window: NSWindow?
+
+    init(quickAction: QuickAction) { model = QuickActionModel(quickAction: quickAction) }
+
+    func show() {
+        if window == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+            window.title = String(localized: "EasyUnquarantine Settings")
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            self.window = window
+        }
+        model.refresh()
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func install() { model.install() }
+}
+
+@MainActor final class QuickActionModel: ObservableObject {
+    let quickAction: QuickAction
+    @Published private(set) var state: QuickAction.State
+
+    init(quickAction: QuickAction) {
+        self.quickAction = quickAction
+        state = quickAction.state
+    }
+
+    func refresh() { state = quickAction.state }
+
+    func install() {
+        perform(String(localized: "Couldn't install the Quick Action"), quickAction.install)
+    }
+
+    func remove() {
+        perform(String(localized: "Couldn't remove the Quick Action"), quickAction.remove)
+    }
+
+    private func perform(_ failureTitle: String, _ change: () throws -> Void) {
+        do { try change() } catch {
+            let alert = NSAlert(error: error)
+            alert.messageText = failureTitle
+            alert.runModal()
+        }
+        refresh()
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var model: QuickActionModel
+
+    var body: some View {
+        Form {
+            Section(String(localized: "Finder Quick Action")) {
+                HStack(alignment: .top, spacing: EasyTokens.space3) {
+                    VStack(alignment: .leading, spacing: EasyTokens.space1) {
+                        Text(String(localized: "Remove Quarantine")).font(EasyTokens.headline)
+                        Text(String(localized: "Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu."))
+                            .font(EasyTokens.hint).foregroundStyle(EasyTokens.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        status.padding(.top, EasyTokens.space1)
+                    }
+                    Spacer(minLength: EasyTokens.space2)
+                    button
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 440)
+        .fixedSize()
+        .onAppear { model.refresh() }
+    }
+
+    private var status: StatusChip {
+        switch model.state {
+        case .installed: StatusChip(String(localized: "Installed"), state: .live)
+        case .notInstalled: StatusChip(String(localized: "Not installed"))
+        case .legacy: StatusChip(String(localized: "Old version installed"), state: .warning)
+        case .other: StatusChip(String(localized: "Another workflow with this name is installed"), state: .warning)
+        }
+    }
+
+    @ViewBuilder private var button: some View {
+        switch model.state {
+        case .installed: Button(String(localized: "Remove"), action: model.remove)
+        case .notInstalled: Button(String(localized: "Install"), action: model.install)
+        case .legacy, .other: Button(String(localized: "Replace"), action: model.install)
+        }
+    }
+}
