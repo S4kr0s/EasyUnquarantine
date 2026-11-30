@@ -32,14 +32,18 @@ fi
 # --- Tools and signing identity -----------------------------------------------
 CODESIGN_CMD=(${CODESIGN:-codesign})
 identities() { print -r -- "${CODESIGN_IDENTITIES-$(security find-identity -v -p codesigning)}"; }
-# Apple Development first; a Mac with only a Developer ID signs with that rather than ad hoc.
+# Apple Development first; a Mac with only a Developer ID signs with that rather than ad hoc. Prints the
+# certificate's hash and name; codesign gets the hash, because two certificates can share a name (renewal).
 dev_identity() {
     local all=$(identities)
-    local id=$(print -r -- "$all" | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -1)
-    [[ -n $id ]] || id=$(print -r -- "$all" | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)
-    print -r -- "$id"
+    local line=$(print -r -- "$all" | grep '"Apple Development: ' | head -1 || true)
+    [[ -n $line ]] || line=$(print -r -- "$all" | grep '"Developer ID Application: ' | head -1 || true)
+    [[ -n $line ]] || return 0
+    print -r -- "$(print -r -- "$line" | awk '{print $2}') $(print -r -- "$line" | sed 's/.*"\(.*\)".*/\1/')"
 }
-IDENTITY=$(dev_identity)
+IDENTITY_LINE=$(dev_identity)
+IDENTITY=${IDENTITY_LINE%% *}
+IDENTITY_NAME=${IDENTITY_LINE#* }
 
 # --- Compile and assemble ------------------------------------------------------
 APP=build/EasyUnquarantine.app
@@ -63,7 +67,7 @@ cp Info.plist "$PLIST"
 
 # --- Sign ------------------------------------------------------------------------
 "${CODESIGN_CMD[@]}" --force --options runtime --sign "${IDENTITY:--}" "$APP"
-echo "Built $APP $VERSION ($BUILD), signed with: ${IDENTITY:-ad-hoc}"
+echo "Built $APP $VERSION ($BUILD), signed with: ${IDENTITY:+$IDENTITY_NAME}${IDENTITY:-ad-hoc}"
 
 if (( INSTALL )); then
     DEST=${INSTALL_DIR:-/Applications}

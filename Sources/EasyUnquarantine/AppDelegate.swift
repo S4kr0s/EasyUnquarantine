@@ -97,14 +97,19 @@ import UnquarantineCore
                 alert.informativeText = String(localized: "Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu. You can change this in Settings.")
                 alert.addButton(withTitle: String(localized: "Install"))
                 alert.addButton(withTitle: String(localized: "Not Now"))
-                if alert.runModal() == .alertFirstButtonReturn { settingsWindow.install() }
+                // Checked again: a workflow added while the question was open is only replaced from Settings.
+                if alert.runModal() == .alertFirstButtonReturn, quickAction.state == .notInstalled { settingsWindow.install() }
             }
         }
         if legacy.shouldOfferTrash {
             legacy.recordTrashOffered()
             let alert = NSAlert()
             alert.messageText = String(localized: "Move the old Unquarantine app to the Trash?")
-            alert.informativeText = String(localized: "EasyUnquarantine replaces it. Its Quick Action has already been replaced.")
+            // Only claim the Quick Action was replaced when it was (the replacement can fail, for example on a
+            // Services folder that can't be written).
+            alert.informativeText = quickAction.state == .legacy
+                ? String(localized: "EasyUnquarantine replaces it. Its Quick Action is still installed; replace it in Settings.")
+                : String(localized: "EasyUnquarantine replaces it. Its Quick Action has already been replaced.")
             alert.addButton(withTitle: String(localized: "Move to Trash"))
             alert.addButton(withTitle: String(localized: "Keep"))
             if alert.runModal() == .alertFirstButtonReturn {

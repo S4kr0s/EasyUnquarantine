@@ -75,10 +75,17 @@ final class AdminRemovalTests: FixtureTestCase {
 
         let outcomes = run(items)
         XCTAssertEqual(outcomes.count, items.count)
-        for (url, outcome) in zip(items, outcomes) {
+        // APFS treats the NFD "café" as the NFC one: the same file, already cleared as the earlier item. (Swift
+        // compares names by canonical equivalence, so find it by its scalars.)
+        let nfd = Self.awkwardNames.firstIndex { Array($0.unicodeScalars) == Array("cafe\u{301}".unicodeScalars) }!
+        for (index, (url, outcome)) in zip(items, outcomes).enumerated() {
+            if index == nfd { XCTAssertEqual(outcome, .notQuarantined); continue }
             switch url {
             case readOnly: XCTAssertEqual(outcome, .failed(0), "a 0444 file fails without root")
             case missing: XCTAssertEqual(outcome, .failed(ENOENT))
+            case clean: XCTAssertEqual(outcome, .notQuarantined, "nothing was removed, so it isn't reported as removed")
+            // Root never opens a FIFO, so there was nothing it could remove.
+            case fifo: XCTAssertEqual(outcome, .notQuarantined)
             default: XCTAssertEqual(outcome, .removed, url.lastPathComponent)
             }
         }
@@ -129,6 +136,7 @@ final class AdminRemovalTests: FixtureTestCase {
         let admin = unprivileged
         let ids = [a, b].map(AdminRemoval.identity)
         XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("ok\rfail\rend") }, [.removed, .failed(0)])
+        XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("clean\rok\rend") }, [.notQuarantined, .removed])
         XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("ok\rok") }, [.failed(0), .failed(0)], "no end")
         XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("ok\rend") }, [.failed(0), .failed(0)], "a line missing")
         XCTAssertEqual(admin.run([a, b], identities: ids) { _ in .success("ok\rmaybe\rend") }, [.failed(0), .failed(0)])
@@ -181,7 +189,7 @@ final class AdminRemovalTests: FixtureTestCase {
         #!/bin/sh
         n=$(/bin/cat '\(counter.path)' 2>/dev/null || echo 0)
         echo $((n + 1)) > '\(counter.path)'
-        [ "$n" = 0 ] && exec /usr/bin/find "$@"
+        [ "$n" -lt 2 ] && exec /usr/bin/find "$@"
         exit 1
         """.write(to: stub, atomically: true, encoding: .utf8)
         chmod(stub, 0o755)

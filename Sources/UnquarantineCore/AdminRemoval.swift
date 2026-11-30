@@ -13,7 +13,7 @@ import Foundation
 /// Per item, root checks that the path still leads to the object the user chose (lstat
 /// device and inode, before and after), removes the attribute with `find -P` and `xattr -s`
 /// (symlinks never followed), verifies with a second walk whose exit status counts, and
-/// prints `ok` or `fail`, one line per item in order, then `end`.
+/// prints `ok`, `clean` (nothing in it was quarantined) or `fail`, one line per item in order, then `end`.
 ///
 /// Accepted residual race (see SECURITY.md): a process of the same user that swaps an
 /// intermediate folder during the root walk, after the identity check, can get the attribute
@@ -78,11 +78,12 @@ public struct AdminRemoval {
         let kinds = "\\( -type f -o -type d -o -type l \\)"
         let perItem = [
             "[ \"$(\(s) -f %d:%i \"$1\")\" = \"$2\" ]",
+            "had=$(\(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -print -quit)",
             "\(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -exec \(x) -s -d \(quarantineAttribute) {} +",
             "out=$(\(f) -P \"$1\" \(kinds) -xattrname \(quarantineAttribute) -print -quit)",
             "[ -z \"$out\" ]",
             "[ \"$(\(s) -f %d:%i \"$1\")\" = \"$2\" ]",
-        ].joined(separator: " && ") + " && echo ok || echo fail"
+        ].joined(separator: " && ") + " && { [ -n \"$had\" ] && echo ok || echo clean; } || echo fail"
         return """
         req=$(printf %s '\(requestBase64)' | /usr/bin/base64 -D)
         d=$(/usr/bin/mktemp -d '\(tools.tempParent)/eunq.XXXXXXXX') || exit 1
@@ -151,12 +152,16 @@ public struct AdminRemoval {
             lines = Self.lines(output)
         }
         guard lines.last == "end", lines.count == pairs.count + 1,
-              lines.dropLast().allSatisfy({ $0 == "ok" || $0 == "fail" }) else {
+              lines.dropLast().allSatisfy({ ["ok", "clean", "fail"].contains($0) }) else {
             return items.map { _ in .failed(0) }
         }
         for (index, slot) in slots.enumerated() {
             guard let slot else { continue }
-            outcomes[index] = lines[slot] == "ok" ? .removed : .failed(0)
+            switch lines[slot] {
+            case "ok": outcomes[index] = .removed
+            case "clean": outcomes[index] = .notQuarantined
+            default: outcomes[index] = .failed(0)
+            }
         }
         return outcomes
     }

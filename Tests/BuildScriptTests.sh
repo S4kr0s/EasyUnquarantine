@@ -53,11 +53,13 @@ for lang in en de; do
 done
 check "Quick Action template" '[[ -f "$APP/Resources/Remove Quarantine.workflow/Contents/document.wflow" && -f "$APP/Resources/Remove Quarantine.workflow/Contents/Info.plist" ]]'
 check "Quick Action only opens the app" 'grep -q "exec /usr/bin/open -b de.sakros.EasyUnquarantine" "$APP/Resources/Remove Quarantine.workflow/Contents/document.wflow"'
-check "signed with hardened runtime and Apple Development" 'grep -qx "codesign --force --options runtime --sign Apple Development: Jane Doe (TEAM1) build/EasyUnquarantine.app" "$CALLS"'
+check "signed with hardened runtime and Apple Development, by hash" 'grep -qx "codesign --force --options runtime --sign AAAA build/EasyUnquarantine.app" "$CALLS" && [[ $OUT == *"signed with: Apple Development: Jane Doe (TEAM1)"* ]]'
+run BUILD_NUMBER=1 CODESIGN_IDENTITIES='  1) CCCC "Apple Development: Jane Doe (TEAM1)"'$'\n'"$DEV"
+check "two certificates with one name: the first one's hash" 'grep -q -- "--sign CCCC " "$CALLS"'
 
 # Signing identity fallbacks.
 run BUILD_NUMBER=1 CODESIGN_IDENTITIES="$DID"
-check "Developer ID when there is no Apple Development identity" 'grep -q -- "--sign Developer ID Application: Jane Doe (TEAM1) " "$CALLS"'
+check "Developer ID when there is no Apple Development identity" 'grep -q -- "--sign BBBB " "$CALLS"'
 run BUILD_NUMBER=1 CODESIGN_IDENTITIES="     0 valid identities found"
 check "ad hoc without identities" '[[ $STATUS == 0 ]] && grep -q -- "--sign - build/EasyUnquarantine.app" "$CALLS"'
 

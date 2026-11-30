@@ -30,7 +30,9 @@ public struct QuickAction {
     public var state: State {
         guard FileManager.default.fileExists(atPath: installedURL.path) else { return .notInstalled }
         let command = Self.command(of: installedURL) ?? ""
-        if command == Self.command(of: template) { return .installed }
+        // Finder needs the Info.plist (the service declaration) as well as the script.
+        let declared = FileManager.default.fileExists(atPath: installedURL.appendingPathComponent("Contents/Info.plist").path)
+        if command == Self.command(of: template) { return declared ? .installed : .other }
         if Self.isLegacy(command: command) { return .legacy }
         return .other
     }

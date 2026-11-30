@@ -59,7 +59,11 @@ final class QuickActionTests: FixtureTestCase {
         XCTAssertEqual(quickAction.state, .notInstalled)
         XCTAssertFalse(FileManager.default.fileExists(atPath: quickAction.installedURL.path))
         XCTAssertEqual(trashed.count, 1, "removed into the Trash")
-        XCTAssertEqual(flushes, 2, "the Services menu is refreshed after each change")
+        try quickAction.install()
+        try FileManager.default.removeItem(at: quickAction.installedURL.appendingPathComponent("Contents/Info.plist"))
+        XCTAssertEqual(quickAction.state, .other, "without its service declaration Finder doesn't show it")
+        try quickAction.remove()
+        XCTAssertEqual(flushes, 4, "the Services menu is refreshed after each change")
         XCTAssertEqual(servicesContents, [], "no staging copy left behind")
     }
 

@@ -16,6 +16,7 @@
 "Couldn't remove the Quick Action" = "Die Schnellaktion konnte nicht entfernt werden";
 "Drop files, folders or apps here" = "Dateien, Ordner oder Apps hierher ziehen";
 "EasyUnquarantine replaces it. Its Quick Action has already been replaced." = "EasyUnquarantine ersetzt sie. Ihre Schnellaktion wurde bereits ersetzt.";
+"EasyUnquarantine replaces it. Its Quick Action is still installed; replace it in Settings." = "EasyUnquarantine ersetzt sie. Ihre Schnellaktion ist noch installiert; ersetze sie in den Einstellungen.";
 "EasyUnquarantine Settings" = "EasyUnquarantine-Einstellungen";
 "EasyUnquarantine wants to remove quarantine from items you don't have permission to change." = "EasyUnquarantine möchte die Quarantäne von Objekten entfernen, die du nicht ändern darfst.";
 "Failed" = "Fehlgeschlagen";
