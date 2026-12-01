@@ -157,6 +157,9 @@ check "signed with Apple Development, by hash" contains "$(<$CALLS)" "--sign 111
 check "Apple Development: hardened runtime" contains "$(<$CALLS)" "--options runtime --sign 1111 "
 check "no Sparkle key in dev builds" test -z "$(plist SUPublicEDKey)"
 check "German strings copied" test -f "$CHECKOUT/build/EasyUnquarantine.app/Contents/Resources/de.lproj/Localizable.strings"
+# Finder's Get Info shows NSHumanReadableCopyright: German has its own.
+DECOPY=$(plutil -extract NSHumanReadableCopyright raw -o - "$CHECKOUT/build/EasyUnquarantine.app/Contents/Resources/de.lproj/InfoPlist.strings" 2>/dev/null)
+check "German copyright line in the bundle" test -n "$DECOPY" -a "$DECOPY" != "$(plist NSHumanReadableCopyright)"
 check "icon copied" test -f "$CHECKOUT/build/EasyUnquarantine.app/Contents/Resources/AppIcon.icns"
 
 TEST="dev build without identities signs ad hoc"
@@ -842,6 +845,9 @@ check "check: HTML with text in it is notes" test $STATUS -eq 0
 print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]: https://example.com/compare\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: refuses a section of only link reference definitions" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]:\n  https://example.com/compare\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: refuses a link reference definition with its URL on the next line" contains "$OUTPUT" "no notes for 2.3.4"
 print -r -- $'# Changelog\n\n## [2.3.4]\n- Fixed a crash.\n\n  ## Details\n  More text.\n- Second.\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a ## heading inside a list item ends nothing" test "$OUTPUT" = $'- Fixed a crash.\n\n  ## Details\n  More text.\n- Second.'

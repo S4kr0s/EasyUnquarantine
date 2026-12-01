@@ -82,7 +82,13 @@ awk -v head="## [$VERSION]" '
     }
     found { keep() }
     END {
-        for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) { if (!first) first = i; last = i; t = line[i]; gsub(/<[^>]*>/, "", t); if (!hid[i] && line[i] !~ /^ ? ? ?#+([ \t]|$)/ && line[i] !~ /^ ? ? ?\[[^]]+\]:/ && t ~ /[^[:space:][:punct:]]/) shown = 1 }
+        # dest: the line before was "[x]:" with its URL on this line.
+        for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) {
+            if (!first) first = i; last = i; t = line[i]; gsub(/<[^>]*>/, "", t)
+            def = line[i] ~ /^ ? ? ?\[[^]]+\]:/
+            if (!hid[i] && line[i] !~ /^ ? ? ?#+([ \t]|$)/ && !def && !dest && t ~ /[^[:space:][:punct:]]/) shown = 1
+            dest = def && line[i] ~ /\]:[ \t]*$/
+        }
         for (i = first; shown && i <= last; i++) print line[i]
     }
 ' CHANGELOG.md
