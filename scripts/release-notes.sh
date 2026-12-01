@@ -82,12 +82,15 @@ awk -v head="## [$VERSION]" '
     }
     found { keep() }
     END {
-        # dest: the line before was "[x]:" with its URL on this line.
+        # dest: the line before was "[x]:" with its URL on this line. title: the line before ended a link
+        # definition ([x]: url, or its URL line), so a line that is only "…", '…' or (…) is its title.
         for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) {
             if (!first) first = i; last = i; t = line[i]; if (!fenced[i]) gsub(/<[^>]*>/, "", t)
             # In a fence every line is code that shows: "# comment" is no heading, "[x]:" no definition.
             def = !fenced[i] && line[i] ~ /^ ? ? ?\[[^]]+\]:/
-            if (!hid[i] && (fenced[i] || line[i] !~ /^ ? ? ?#+([ \t]|$)/) && !def && !dest && t ~ /[^[:space:][:punct:]]/) shown = 1
+            ttl = title && !fenced[i] && line[i] ~ /^[ \t]*("[^"]*"|\x27[^\x27]*\x27|\([^)]*\))[ \t]*$/
+            if (!hid[i] && (fenced[i] || line[i] !~ /^ ? ? ?#+([ \t]|$)/) && !def && !dest && !ttl && t ~ /[^[:space:][:punct:]]/) shown = 1
+            title = (def && line[i] !~ /\]:[ \t]*$/) || dest
             dest = def && line[i] ~ /\]:[ \t]*$/
         }
         for (i = first; shown && i <= last; i++) print line[i]

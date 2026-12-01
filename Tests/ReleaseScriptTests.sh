@@ -876,6 +876,20 @@ check "check: a fenced XML example is notes" test $STATUS -eq 0
 print -r -- $'# Changelog\n\n## [2.3.4]\n```sh\n# Restart the app before retrying.\n```\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: a fenced shell comment (# …) is notes" test $STATUS -eq 0
+for title in '"Compare"' "'Compare'" '(Compare)'; do
+    print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]: https://example.com/compare\n  '"$title"$'\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+    run scripts/release-check.sh v2.3.4
+    check "check: refuses a link definition with its title $title on the next line" contains "$OUTPUT" "no notes for 2.3.4"
+    print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]:\n  https://example.com/compare\n  '"$title"$'\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+    run scripts/release-check.sh v2.3.4
+    check "check: refuses a two-line link definition with its title $title on the third line" contains "$OUTPUT" "no notes for 2.3.4"
+done
+print -r -- $'# Changelog\n\n## [2.3.4]\n- Fixed it.\n"Quoted" text after a list is notes.\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: a quoted line that follows no link definition is notes" test $STATUS -eq 0
+print -r -- $'# Changelog\n\n## [2.3.4]\n"Compare"\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: a quoted line alone is notes" test $STATUS -eq 0
 print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]:\n  https://example.com/compare\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: refuses a link reference definition with its URL on the next line" contains "$OUTPUT" "no notes for 2.3.4"
