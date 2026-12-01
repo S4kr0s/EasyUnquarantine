@@ -118,6 +118,8 @@ our_draft() {
 }
 # Deletes the draft this run created, never a published release or someone else's draft.
 drop_draft() { local d; d=$(our_draft) || return 0; "${API[@]}" -X DELETE "$d" >/dev/null }
+# A cancelled workflow (SIGINT, then SIGTERM) deletes this run's draft, so a rerun starts clean.
+trap 'print -u2 "publish-release: cancelled; deleting this run'"'"'s draft"; drop_draft; exit 130' INT TERM
 "${create[@]}" || { print -u2 "publish-release: gh release create failed; deleting its draft"; drop_draft; exit 1; }
 DRAFT=$(our_draft) \
     || { print -u2 "publish-release: cannot find the draft this run created for v$VERSION (replaced or published meanwhile?); publishing nothing"; exit 1; }

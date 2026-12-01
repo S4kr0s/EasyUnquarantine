@@ -39,6 +39,8 @@ EOF
 cat > "$STUBS/embed-sparkle" <<'EOF'
 #!/bin/zsh
 print -r -- "embed $*" >> "$CALLS"
+[[ -n ${SPARKLE_PRIVATE_KEY:-} ]] && print -r -- "LEAK: embed-sparkle got SPARKLE_PRIVATE_KEY" >> "$CALLS"
+true
 EOF
 mkdir -p "$STUBS/sparkle-bin"
 # Signs a file with an Ed25519 private key, as Sparkle's tools do: a 32-byte seed (generate_keys -x), or a
@@ -659,6 +661,13 @@ check "says so" contains "$OUTPUT" "notarized: no, appcast: no"
 check "signed app kept for inspection" test -x "$CHECKOUT/build/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine"
 check "no notarytool call" test -z "$(grep notarytool "$CALLS")"
 
+TEST="the private key reaches no child process through the environment"
+new_checkout keyenv
+ARGS="--release" run $RELEASE_ENV NOTARY_PROFILE=prof SPARKLE_PUBLIC_KEY=$PAIR_PUB SPARKLE_PRIVATE_KEY=$PAIR_PRIV
+check "exit 0" test $STATUS -eq 0
+check "embed-sparkle (EasyKit's script) does not inherit SPARKLE_PRIVATE_KEY" test -z "$(grep LEAK "$CALLS")"
+check "the appcast is still signed" test -f "$CHECKOUT/build/release/appcast.xml"
+
 TEST="the release bundle carries the Quick Action and the stamped versions"
 new_checkout releasebundle
 (cd "$CHECKOUT" && git init -q && git add -A && git commit -qm 1)
@@ -736,6 +745,7 @@ if [[ $1 == api ]]; then
     exit 0
 fi
 if [[ $1 == release && $2 == create ]]; then
+    [[ -n ${GH_CANCEL_AFTER_CREATE:-} ]] && kill -TERM $PPID
     for (( i = 1; i <= $#; i++ )); do [[ ${@[i]} == --title ]] && print -r -- "${@[i+1]}" > "$GH_LOG.title"; done
 fi
 # view: before this run creates its draft, GH_DRAFT_BEFORE says whether someone else has one; after it,
@@ -845,6 +855,9 @@ check "check: HTML with text in it is notes" test $STATUS -eq 0
 print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]: https://example.com/compare\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: refuses a section of only link reference definitions" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n```xml\n<setting enabled="false"/>\n```\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: a fenced XML example is notes" test $STATUS -eq 0
 print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]:\n  https://example.com/compare\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: refuses a link reference definition with its URL on the next line" contains "$OUTPUT" "no notes for 2.3.4"
@@ -1223,6 +1236,12 @@ run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/
 check "publish (published despite an error): exit 1" test $STATUS -ne 0
 check "publish (published despite an error): the release is not deleted" test -z "$(grep -e 'release delete' -e '-X DELETE' "$GH_LOG")"
 check "publish (published despite an error): says so" contains "$OUTPUT" "is published"
+# The workflow is cancelled right after the draft is uploaded: the draft goes, so a rerun starts clean.
+rm -f "$GH_LOG"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_CANCEL_AFTER_CREATE=1 scripts/publish-release.sh
+check "publish (cancelled): exit non-zero" test $STATUS -ne 0
+check "publish (cancelled): nothing published" test -z "$(grep -e 'release edit' -e '-X PATCH' "$GH_LOG")"
+check "publish (cancelled): the draft is deleted" contains "$(<$GH_LOG)" "gh api --hostname github.com -X DELETE repos/S4kr0s/EasyUnquarantine/releases/42"
 # Someone replaces the draft under the tag after it was uploaded: theirs is neither published nor deleted.
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_DRAFT_NAME="Maintainer notes" scripts/publish-release.sh

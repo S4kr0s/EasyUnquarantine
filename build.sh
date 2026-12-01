@@ -42,6 +42,9 @@ done
 # A release run removes the previous release output first, so a run that fails any later check never leaves an
 # older zip and appcast behind for publish-release.sh.
 [[ $MODE == release ]] && rm -rf build/release
+# The private key stays in this shell: no child process (swift, EasyKit's embed script, codesign …) inherits
+# it. Sparkle's tools get it on stdin.
+[[ -n ${SPARKLE_PRIVATE_KEY+set} ]] && typeset +x SPARKLE_PRIVATE_KEY
 # The tag workflow publishes appcast.xml, so it must not get past here without the key that signs it.
 [[ $REQUIRE_NOTARIZATION == 1 && -z ${SPARKLE_PRIVATE_KEY:-} ]] \
     && die "--require-notarization (the release workflow) needs SPARKLE_PRIVATE_KEY for appcast.xml"

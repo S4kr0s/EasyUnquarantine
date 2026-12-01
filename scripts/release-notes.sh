@@ -7,7 +7,7 @@ cd "${0:A:h:h}"
 VERSION=${1:?usage: release-notes.sh <version>}
 awk -v head="## [$VERSION]" '
     # Notes need a line with text: hidden HTML comments, subheadings (### Fixed), fence lines, lines with
-    # nothing outside HTML tags (<div></div>), link reference definitions ([x]: url) and punctuation-only
+    # nothing outside HTML tags (<div></div>; in a fence, tags are code and count), link reference definitions ([x]: url) and punctuation-only
     # lines (a --- rule) are no notes (shown stays 0). All of them are still printed around real notes.
     # A list item, fence or ATX heading line: never part of a paragraph.
     function block(s) { return s ~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ || fenceline(s) || s ~ /^ ? ? ?#+([ \t]|$)/ || s ~ /^ ? ? ?>/ || s ~ /^ ? ? ?(\*[ \t]*\*[ \t]*\*[* \t]*|_[ \t]*_[ \t]*_[_ \t]*)$/ }
@@ -53,7 +53,7 @@ awk -v head="## [$VERSION]" '
             fence = ""; keep(1); next
         }
     }
-    fence != "" { keep(); next }
+    fence != "" { keep(); if (found) fenced[n] = 1; next }
     # listind is the content column of the list item the lines belong to (0 outside a list): a line
     # indented to it continues the item, so a heading there is part of the item, not a section.
     /[^[:space:]]/ {
@@ -84,7 +84,7 @@ awk -v head="## [$VERSION]" '
     END {
         # dest: the line before was "[x]:" with its URL on this line.
         for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) {
-            if (!first) first = i; last = i; t = line[i]; gsub(/<[^>]*>/, "", t)
+            if (!first) first = i; last = i; t = line[i]; if (!fenced[i]) gsub(/<[^>]*>/, "", t)
             def = line[i] ~ /^ ? ? ?\[[^]]+\]:/
             if (!hid[i] && line[i] !~ /^ ? ? ?#+([ \t]|$)/ && !def && !dest && t ~ /[^[:space:][:punct:]]/) shown = 1
             dest = def && line[i] ~ /\]:[ \t]*$/
