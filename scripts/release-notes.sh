@@ -85,8 +85,9 @@ awk -v head="## [$VERSION]" '
         # dest: the line before was "[x]:" with its URL on this line.
         for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) {
             if (!first) first = i; last = i; t = line[i]; if (!fenced[i]) gsub(/<[^>]*>/, "", t)
-            def = line[i] ~ /^ ? ? ?\[[^]]+\]:/
-            if (!hid[i] && line[i] !~ /^ ? ? ?#+([ \t]|$)/ && !def && !dest && t ~ /[^[:space:][:punct:]]/) shown = 1
+            # In a fence every line is code that shows: "# comment" is no heading, "[x]:" no definition.
+            def = !fenced[i] && line[i] ~ /^ ? ? ?\[[^]]+\]:/
+            if (!hid[i] && (fenced[i] || line[i] !~ /^ ? ? ?#+([ \t]|$)/) && !def && !dest && t ~ /[^[:space:][:punct:]]/) shown = 1
             dest = def && line[i] ~ /\]:[ \t]*$/
         }
         for (i = first; shown && i <= last; i++) print line[i]

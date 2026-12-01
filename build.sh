@@ -14,6 +14,8 @@
 #   SPARKLE_FEED_URL      https appcast URL (default: the GitHub latest-release appcast.xml)
 #   NOTARY_PROFILE        a `notarytool store-credentials` keychain profile, or instead:
 #   NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER   App Store Connect API key (.p8 path, key ID, issuer ID)
+#   NOTARY_KEY_P8         instead of NOTARY_KEY: the .p8 key's content (the release workflow). It is written to a
+#                         private temp file only while notarytool runs.
 #   BUILD_NUMBER          overrides CFBundleVersion (default: the commit count; publish-release.sh refuses any other)
 #
 # Local update tests (development builds only): SPARKLE_FEED_URL and SPARKLE_PUBLIC_KEY turn updates on,
@@ -45,11 +47,12 @@ done
 # The private key stays in this shell: no child process (swift, EasyKit's embed script, codesign …) inherits
 # it. Sparkle's tools get it on stdin.
 [[ -n ${SPARKLE_PRIVATE_KEY+set} ]] && typeset +x SPARKLE_PRIVATE_KEY
+[[ -n ${NOTARY_KEY_P8+set} ]] && typeset +x NOTARY_KEY_P8
 # The tag workflow publishes appcast.xml, so it must not get past here without the key that signs it.
 [[ $REQUIRE_NOTARIZATION == 1 && -z ${SPARKLE_PRIVATE_KEY:-} ]] \
     && die "--require-notarization (the release workflow) needs SPARKLE_PRIVATE_KEY for appcast.xml"
-[[ $REQUIRE_NOTARIZATION == 1 && -z ${NOTARY_PROFILE:-} && ( -z ${NOTARY_KEY:-} || -z ${NOTARY_KEY_ID:-} || -z ${NOTARY_ISSUER:-} ) ]] \
-    && die "notarization required, but neither NOTARY_PROFILE nor NOTARY_KEY/NOTARY_KEY_ID/NOTARY_ISSUER is set"
+[[ $REQUIRE_NOTARIZATION == 1 && -z ${NOTARY_PROFILE:-} && ( -z ${NOTARY_KEY:-}${NOTARY_KEY_P8:-} || -z ${NOTARY_KEY_ID:-} || -z ${NOTARY_ISSUER:-} ) ]] \
+    && die "notarization required, but neither NOTARY_PROFILE nor NOTARY_KEY (or NOTARY_KEY_P8)/NOTARY_KEY_ID/NOTARY_ISSUER is set"
 
 # --- Version -----------------------------------------------------------------
 # Only the trailing newline is dropped; anything else must already be MAJOR.MINOR.PATCH.
@@ -250,6 +253,13 @@ if [[ $MODE == release ]]; then
         notary_auth=(--keychain-profile "$NOTARY_PROFILE")
     elif [[ -n ${NOTARY_KEY:-} && -n ${NOTARY_KEY_ID:-} && -n ${NOTARY_ISSUER:-} ]]; then
         notary_auth=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+    elif [[ -n ${NOTARY_KEY_P8:-} && -n ${NOTARY_KEY_ID:-} && -n ${NOTARY_ISSUER:-} ]]; then
+        # Written only now, after the build, EasyKit's embed script and codesign ran, and removed once
+        # notarization is done (or on any exit before that).
+        KEYDIR=$(mktemp -d)
+        trap 'rm -rf "$KEYDIR"' EXIT
+        (umask 077; print -r -- "$NOTARY_KEY_P8" > "$KEYDIR/AuthKey.p8")
+        notary_auth=(--key "$KEYDIR/AuthKey.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
     fi
 
     if (( ! ${#notary_auth} )); then
@@ -273,6 +283,7 @@ if [[ $MODE == release ]]; then
         die "notarization status '${STATUS:-unknown}', expected Accepted"
     fi
     rm -f "$SUBMISSION"
+    [[ -n ${KEYDIR:-} ]] && rm -rf "$KEYDIR"
     "${STAPLER_CMD[@]}" staple "$APP" || die "stapling failed"
     "${STAPLER_CMD[@]}" validate "$APP" || die "stapled ticket does not validate"
     "${SPCTL_CMD[@]}" --assess --type execute --verbose=2 "$APP" || die "Gatekeeper rejects the notarized app"
@@ -284,7 +295,7 @@ if [[ $MODE == release ]]; then
     if [[ -n ${SPARKLE_PRIVATE_KEY:-} ]]; then
         # generate_appcast reads every archive in the folder, so it gets one that holds only this zip.
         FEED_DIR=$(mktemp -d)
-        trap 'rm -rf "$FEED_DIR"' EXIT
+        trap 'rm -rf "$FEED_DIR" "${KEYDIR:-}"' EXIT
         cp "$ZIP" "$FEED_DIR/"
         # Written next to the zip copy and moved into build/release only once it checks out, so a failed or
         # partial run leaves no appcast for publish-release.sh.

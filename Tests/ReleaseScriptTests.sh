@@ -21,6 +21,9 @@ EOF
 cat > "$STUBS/notarytool" <<'EOF'
 #!/bin/zsh
 print -r -- "notarytool $*" >> "$CALLS"
+for (( i = 1; i < $#; i++ )); do
+    [[ ${@[i]} == --key && -f ${@[i+1]} ]] && print -r -- "keyfile ${@[i+1]} mode $(stat -f %Lp "${@[i+1]}") $(<"${@[i+1]}")" >> "$CALLS"
+done
 [[ $1 == log ]] && { echo "stub notary log"; exit 0; }
 [[ ${STUB_SUBMIT_FAIL:-0} == 1 ]] && exit 1
 print -r -- "{\"id\":\"abc-123\",\"status\":\"${STUB_STATUS:-Accepted}\"}"
@@ -40,6 +43,7 @@ cat > "$STUBS/embed-sparkle" <<'EOF'
 #!/bin/zsh
 print -r -- "embed $*" >> "$CALLS"
 [[ -n ${SPARKLE_PRIVATE_KEY:-} ]] && print -r -- "LEAK: embed-sparkle got SPARKLE_PRIVATE_KEY" >> "$CALLS"
+[[ -n ${NOTARY_KEY_P8:-} ]] && print -r -- "LEAK: embed-sparkle got NOTARY_KEY_P8" >> "$CALLS"
 true
 EOF
 mkdir -p "$STUBS/sparkle-bin"
@@ -668,6 +672,17 @@ check "exit 0" test $STATUS -eq 0
 check "embed-sparkle (EasyKit's script) does not inherit SPARKLE_PRIVATE_KEY" test -z "$(grep LEAK "$CALLS")"
 check "the appcast is still signed" test -f "$CHECKOUT/build/release/appcast.xml"
 
+TEST="the notary key (NOTARY_KEY_P8) is on disk only while notarytool runs"
+new_checkout notarykey
+ARGS="--release --require-notarization" run $RELEASE_ENV NOTARY_KEY_P8=P8SECRET NOTARY_KEY_ID=KID NOTARY_ISSUER=ISS SPARKLE_PUBLIC_KEY=$PAIR_PUB SPARKLE_PRIVATE_KEY=$PAIR_PRIV
+check "exit 0" test $STATUS -eq 0
+check "embed-sparkle inherits no NOTARY_KEY_P8" test -z "$(grep 'LEAK: embed-sparkle got NOTARY_KEY_P8' "$CALLS")"
+keyline=$(grep -m1 '^keyfile ' "$CALLS")
+check "notarytool gets a key file with the key, readable only by its owner" test "${keyline#keyfile * }" = "mode 600 P8SECRET"
+keypath=${${keyline#keyfile }%% *}
+check "the key file is gone after the build" test -n "$keypath" -a ! -e "$keypath"
+check "key id and issuer passed" contains "$(<$CALLS)" "--key-id KID --issuer ISS"
+
 TEST="the release bundle carries the Quick Action and the stamped versions"
 new_checkout releasebundle
 (cd "$CHECKOUT" && git init -q && git add -A && git commit -qm 1)
@@ -858,6 +873,9 @@ check "check: refuses a section of only link reference definitions" contains "$O
 print -r -- $'# Changelog\n\n## [2.3.4]\n```xml\n<setting enabled="false"/>\n```\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: a fenced XML example is notes" test $STATUS -eq 0
+print -r -- $'# Changelog\n\n## [2.3.4]\n```sh\n# Restart the app before retrying.\n```\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: a fenced shell comment (# …) is notes" test $STATUS -eq 0
 print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]:\n  https://example.com/compare\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: refuses a link reference definition with its URL on the next line" contains "$OUTPUT" "no notes for 2.3.4"
@@ -1291,10 +1309,12 @@ check "release.yml: the publish step has the token" contains "$(step 'Publish th
 check "release.yml: the build step has the signing keys" contains "$(step 'Build, sign, notarize')" 'SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}'
 check "release.yml: release waits for preflight" test -n "$(job release | grep -x '    needs: preflight')"
 check "release.yml: one release run at a time" test "$(job release | awk '/^    concurrency:/{f=1;next} f&&/^    [^ ]/{f=0} f' | sed 's/[[:space:]]*#.*//' | tr -d ' ')" = $'group:release\ncancel-in-progress:false'
-for binding in 'DEVELOPER_ID: ${{ secrets.APPLE_SIGNING_IDENTITY }}' 'NOTARY_KEY: ${{ runner.temp }}/AuthKey.p8' \
+check "release.yml: the build step gets the notary key as content" contains "$(step 'Build, sign, notarize')" 'NOTARY_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}'
+check "release.yml: the workflow writes no notary key file (build.sh writes it only for notarytool)" test -z "$(grep -e AuthKey -e 'NOTARY_KEY:' "$WF")"
+for binding in 'DEVELOPER_ID: ${{ secrets.APPLE_SIGNING_IDENTITY }}' \
     'NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY }}' 'NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}' \
     'SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}' 'SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}' \
-    'GH_TOKEN: ${{ github.token }}' 'APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}'; do
+    'GH_TOKEN: ${{ github.token }}'; do
     check "release.yml: passes ${binding%%:*}" grep -qF -- "$binding" "$WF"
 done
 check "release.yml: two jobs, preflight and release (secrets only in the release environment)" test "$(awk '/^jobs:/{f=1;next} f&&/^[^ ]/{f=0} f&&/^  [a-z_-]*:$/' "$WF" | tr -d ' :' | tr '\n' ' ')" = "preflight release "
@@ -1303,6 +1323,12 @@ if command -v actionlint >/dev/null; then
     check "actionlint" actionlint "$REPO/.github/workflows/release.yml" "$REPO/.github/workflows/ci.yml"
 fi
 
+
+# EasyKit 1.0.0 is the floor (Package.swift) and what Package.resolved pins.
+check "Package.swift: EasyKit from 1.0.0" grep -qF '.package(url: "https://github.com/S4kr0s/EasyKit.git", from: "1.0.0")' "$REPO/Package.swift"
+check "Package.resolved: EasyKit pinned at 1.x, at least 1.0.0" test "$(plutil -extract pins json -o - "$REPO/Package.resolved" | python3 -c '
+import json, sys
+print(next(p["state"].get("version", "") for p in json.load(sys.stdin) if p["identity"] == "easykit"))' | grep -E '^1\.[0-9]+\.[0-9]+$')" != ""
 
 # check-dependencies.sh: every pinned package must be readable without a token. A git stand-in answers
 # ls-remote for the URLs listed in $PUBLIC_URLS and refuses the rest, and must get no credential helper.
