@@ -30,6 +30,17 @@ let package = Package(
             path: "Tests/UnquarantineCoreTests",
             exclude: ["Fixtures"],  // read from the package folder, not bundled
             swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // App views hosted offscreen (Settings).
+        .testTarget(
+            name: "EasyUnquarantineTests",
+            dependencies: [
+                "EasyUnquarantine",
+                "UnquarantineCore",
+                .product(name: "EasyUpdater", package: "EasyKit")
+            ],
+            path: "Tests/EasyUnquarantineTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
         )
     ]
 )

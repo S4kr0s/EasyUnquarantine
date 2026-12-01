@@ -43,6 +43,8 @@ done
 [[ $MODE == dev && $REQUIRE_NOTARIZATION == 1 ]] && die "--require-notarization needs --release"
 # A release run removes the previous release output first, so a run that fails any later check never leaves an
 # older zip and appcast behind for publish-release.sh.
+# A symlinked build folder would point that delete (and the release output) somewhere else: refused.
+[[ $MODE == release && -L build ]] && die "build is a symlink; a release writes (and first clears) build/release in this checkout only"
 [[ $MODE == release ]] && rm -rf build/release
 # The private key stays in this shell: no child process (swift, EasyKit's embed script, codesign …) inherits
 # it. Sparkle's tools get it on stdin.

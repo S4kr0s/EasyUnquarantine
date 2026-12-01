@@ -672,6 +672,15 @@ check "exit 0" test $STATUS -eq 0
 check "embed-sparkle (EasyKit's script) does not inherit SPARKLE_PRIVATE_KEY" test -z "$(grep LEAK "$CALLS")"
 check "the appcast is still signed" test -f "$CHECKOUT/build/release/appcast.xml"
 
+TEST="a symlinked build folder: a release refuses it and deletes nothing behind it"
+new_checkout buildlink
+SHARED=$ROOT/shared-output; mkdir -p "$SHARED/release"; print keep > "$SHARED/release/other.zip"
+rm -rf "$CHECKOUT/build"; ln -s "$SHARED" "$CHECKOUT/build"
+ARGS="--release" run $RELEASE_ENV NOTARY_PROFILE=prof SPARKLE_PUBLIC_KEY=$PAIR_PUB SPARKLE_PRIVATE_KEY=$PAIR_PRIV
+check "exit non-zero" test $STATUS -ne 0
+check "says why" contains "$OUTPUT" "build is a symlink"
+check "the linked folder's release subtree is untouched" test "$(<$SHARED/release/other.zip)" = keep
+
 TEST="the notary key (NOTARY_KEY_P8) is on disk only while notarytool runs"
 new_checkout notarykey
 ARGS="--release --require-notarization" run $RELEASE_ENV NOTARY_KEY_P8=P8SECRET NOTARY_KEY_ID=KID NOTARY_ISSUER=ISS SPARKLE_PUBLIC_KEY=$PAIR_PUB SPARKLE_PRIVATE_KEY=$PAIR_PRIV
@@ -882,6 +891,9 @@ check "check: an autolink alone is notes (GitHub shows the link)" test $STATUS -
 print -r -- $'# Changelog\n\n## [2.3.4]\n<mailto:help@example.com>\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: a mailto autolink alone is notes" test $STATUS -eq 0
+print -r -- $'# Changelog\n\n## [2.3.4]\n<support@example.com>\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: an email autolink alone is notes" test $STATUS -eq 0
 for title in '"Compare"' "'Compare'" '(Compare)'; do
     print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]: https://example.com/compare\n  '"$title"$'\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
     run scripts/release-check.sh v2.3.4

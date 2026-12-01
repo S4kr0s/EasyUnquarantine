@@ -90,7 +90,7 @@ awk -v head="## [$VERSION]" '
             if (line[i] !~ /[^[:space:]]/) { if (open != "") shown = 1; open = ""; title = dest = 0; continue }
             if (!first) first = i; last = i
             if (open != "") { if (index(line[i], open)) open = ""; title = dest = 0; continue }
-            t = line[i]; if (!fenced[i]) { gsub(/<[A-Za-z][A-Za-z0-9.+-]+:[^ <>]*>/, "link", t); gsub(/<[^>]*>/, "", t) }
+            t = line[i]; if (!fenced[i]) { gsub(/<[A-Za-z][A-Za-z0-9.+-]+:[^ <>]*>/, "link", t); gsub(/<[^ <>@]+@[A-Za-z0-9][^ <>@]*>/, "mail", t); gsub(/<[^>]*>/, "", t) }
             # In a fence every line is code that shows: "# comment" is no heading, "[x]:" no definition.
             def = !fenced[i] && line[i] ~ /^ ? ? ?\[([^]\\]|\\.)+\]:/
             ttl = title && !fenced[i] && line[i] ~ /^[ \t]*("[^"]*"|\x27[^\x27]*\x27|\([^)]*\))[ \t]*$/
