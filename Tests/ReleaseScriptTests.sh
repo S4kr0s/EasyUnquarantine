@@ -748,7 +748,7 @@ chmod +x "$STUBS"/*
 export STAPLER=$STUBS/stapler SPCTL=$STUBS/spctl
 # gh stand-in: logs its arguments (and the notes file) to $GH_LOG. `gh api …/releases` prints the
 # published release tags listed in $GH_RELEASES (one per line) or fails with GH_API_RC; `gh api
-# …/commits/tags/<tag>` resolves the tag in $GITHUB_GIT, the bare repo standing in for github.com.
+# …/commits/refs/tags/<tag>` resolves the tag in $GITHUB_GIT, the bare repo standing in for github.com.
 mkdir -p "$STUBS/ghpath"
 print -r -- '#!/bin/zsh
 print -r -- "gh $*${GH_HOST:+ [GH_HOST=$GH_HOST]}${GH_REPO:+ [GH_REPO=$GH_REPO]}" >> "$GH_LOG"
@@ -760,9 +760,9 @@ if [[ $1 == api ]]; then
     [[ $* == *" repos/"*/releases/<->" --jq .draft"* ]] && { [[ -n ${GH_PUBLISHED_ANYWAY:-} ]] && print false || print true; exit 0 }
     p=${${(M)@:#repos/*}[1]}
     case $p in
-        */commits/tags/*) t=${p##*/commits/tags/}
-            if [[ -n ${GH_TAG_MOVES_TO:-} ]] && (( $(grep -c -F "commits/tags/$t" "$GH_LOG") > 1 )); then print $GH_TAG_MOVES_TO; exit 0; fi
-            git -C "$GITHUB_GIT" rev-parse -q --verify "refs/tags/${p##*/commits/tags/}^{commit}" || exit 1 ;;
+        */commits/refs/tags/*) t=${p##*/commits/refs/tags/}
+            if [[ -n ${GH_TAG_MOVES_TO:-} ]] && (( $(grep -c -F "commits/refs/tags/$t" "$GH_LOG") > 1 )); then print $GH_TAG_MOVES_TO; exit 0; fi
+            git -C "$GITHUB_GIT" rev-parse -q --verify "refs/tags/${p##*/commits/refs/tags/}^{commit}" || exit 1 ;;
         */releases) [[ -n ${GH_API_RC:-} ]] && exit $GH_API_RC; cat "$GH_RELEASES" 2>/dev/null ;;
         *) exit 1 ;;
     esac
