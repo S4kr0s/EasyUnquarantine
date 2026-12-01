@@ -13,6 +13,8 @@ FAILED=0 PASSED=0
 cat > "$ROOT/codesign" <<'EOF'
 #!/bin/zsh
 print -r -- "codesign $*" >> "$CALLS"
+# Each argument on its own, so "--options runtime" passed as one word shows (real codesign rejects it).
+print -r -- "codesign-argv ${(j:|:)@}" >> "$CALLS"
 EOF
 cat > "$ROOT/embed-sparkle" <<'EOF2'
 #!/bin/zsh
@@ -62,6 +64,7 @@ done
 check "icon" '[[ $(plist CFBundleIconFile) == AppIcon && -s $APP/Resources/AppIcon.icns ]]'
 check "Quick Action template" '[[ -f "$APP/Resources/Remove Quarantine.workflow/Contents/document.wflow" && -f "$APP/Resources/Remove Quarantine.workflow/Contents/Info.plist" ]]'
 check "Quick Action only opens the app" 'grep -q "exec /usr/bin/open -b de.sakros.EasyUnquarantine" "$APP/Resources/Remove Quarantine.workflow/Contents/document.wflow"'
+check "hardened runtime passed as two arguments" 'grep -qx "codesign-argv --force|--options|runtime|--sign|AAAA|build/EasyUnquarantine.app" "$CALLS"'
 check "signed with hardened runtime and Apple Development, by hash" 'grep -qx "codesign --force --options runtime --sign AAAA build/EasyUnquarantine.app" "$CALLS" && [[ $OUT == *"signed with: Apple Development: Jane Doe (TEAM1)" ]]'
 run BUILD_NUMBER=1 CODESIGN_IDENTITIES='  1) CCCC "Apple Development: Jane Doe (TEAM1)"'$'\n'"$DEV"
 check "two certificates with one name: the first one's hash" 'grep -q -- "--sign CCCC " "$CALLS"'

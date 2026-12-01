@@ -7,7 +7,7 @@ cd "${0:A:h:h}"
 VERSION=${1:?usage: release-notes.sh <version>}
 awk -v head="## [$VERSION]" '
     # Notes need a line with text: hidden HTML comments, subheadings (### Fixed), fence lines, lines with
-    # nothing outside HTML tags (<div></div>; in a fence, tags are code and count), link reference definitions ([x]: url) and punctuation-only
+    # nothing outside HTML tags (<div></div>; in a fence, tags are code and count; an autolink <https://…> shows), link reference definitions ([x]: url) and punctuation-only
     # lines (a --- rule) are no notes (shown stays 0). All of them are still printed around real notes.
     # A list item, fence or ATX heading line: never part of a paragraph.
     function block(s) { return s ~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ || fenceline(s) || s ~ /^ ? ? ?#+([ \t]|$)/ || s ~ /^ ? ? ?>/ || s ~ /^ ? ? ?(\*[ \t]*\*[ \t]*\*[* \t]*|_[ \t]*_[ \t]*_[_ \t]*)$/ }
@@ -90,7 +90,7 @@ awk -v head="## [$VERSION]" '
             if (line[i] !~ /[^[:space:]]/) { if (open != "") shown = 1; open = ""; title = dest = 0; continue }
             if (!first) first = i; last = i
             if (open != "") { if (index(line[i], open)) open = ""; title = dest = 0; continue }
-            t = line[i]; if (!fenced[i]) gsub(/<[^>]*>/, "", t)
+            t = line[i]; if (!fenced[i]) { gsub(/<[A-Za-z][A-Za-z0-9.+-]+:[^ <>]*>/, "link", t); gsub(/<[^>]*>/, "", t) }
             # In a fence every line is code that shows: "# comment" is no heading, "[x]:" no definition.
             def = !fenced[i] && line[i] ~ /^ ? ? ?\[([^]\\]|\\.)+\]:/
             ttl = title && !fenced[i] && line[i] ~ /^[ \t]*("[^"]*"|\x27[^\x27]*\x27|\([^)]*\))[ \t]*$/

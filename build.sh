@@ -238,7 +238,9 @@ if [[ $MODE == release ]]; then
 else
     "${EMBED_SPARKLE_CMD[@]}" "$APP" --sign "${IDENTITY:--}" --framework "$SPARKLE_FRAMEWORK"
     # Ad hoc, no hardened runtime: its library validation would refuse the ad-hoc signed Sparkle framework.
-    "${CODESIGN_CMD[@]}" --force ${IDENTITY:+--options runtime} --sign "${IDENTITY:--}" "$APP"
+    # zsh keeps ${x:+a b} one word: the flag pair is an array, so codesign gets two arguments.
+    runtime=(); [[ -n ${IDENTITY:-} ]] && runtime=(--options runtime)
+    "${CODESIGN_CMD[@]}" --force "${runtime[@]}" --sign "${IDENTITY:--}" "$APP"
 fi
 echo "Built $APP $VERSION ($BUILD), signed with: ${${IDENTITY:+$IDENTITY_NAME}:-ad-hoc}"
 
