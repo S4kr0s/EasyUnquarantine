@@ -1,0 +1,24 @@
+# Builds and tests every push and pull request. Skipped while the repository is private,
+# because Actions minutes on private repositories are billed.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # build.sh numbers builds by commit count
+      - run: swift build
+      - run: swift test
+      - run: Tests/BuildScriptTests.sh
+      - run: Tests/ReleaseScriptTests.sh

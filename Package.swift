@@ -18,7 +18,8 @@ let package = Package(
             name: "EasyUnquarantine",
             dependencies: [
                 "UnquarantineCore",
-                .product(name: "EasyKit", package: "EasyKit")
+                .product(name: "EasyKit", package: "EasyKit"),
+                .product(name: "EasyUpdater", package: "EasyKit")
             ],
             path: "Sources/EasyUnquarantine",
             swiftSettings: [.swiftLanguageMode(.v5)]
@@ -28,6 +29,17 @@ let package = Package(
             dependencies: ["UnquarantineCore"],
             path: "Tests/UnquarantineCoreTests",
             exclude: ["Fixtures"],  // read from the package folder, not bundled
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // App views hosted offscreen (Settings).
+        .testTarget(
+            name: "EasyUnquarantineTests",
+            dependencies: [
+                "EasyUnquarantine",
+                "UnquarantineCore",
+                .product(name: "EasyUpdater", package: "EasyKit")
+            ],
+            path: "Tests/EasyUnquarantineTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         )
     ]

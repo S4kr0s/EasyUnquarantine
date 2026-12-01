@@ -44,5 +44,6 @@ add more attack surface than it removes):
 
 ## Reporting a problem
 
-Open an issue on GitHub, or for something you'd rather not make public, use GitHub's private vulnerability
-reporting on the repository.
+Report security problems privately through GitHub's private vulnerability reporting:
+https://github.com/S4kr0s/EasyUnquarantine/security/advisories/new. Please don't open a public issue for them.
+Other bugs go to the issue tracker.

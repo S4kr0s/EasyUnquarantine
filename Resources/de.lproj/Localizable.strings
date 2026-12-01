@@ -6,6 +6,7 @@
 "Another workflow with this name is installed" = "Ein anderer Arbeitsablauf mit diesem Namen ist installiert";
 "Cancel" = "Abbrechen";
 "Cancelled" = "Abgebrochen";
+"Check for Updates…" = "Nach Updates suchen …";
 "Choose the items to remove from quarantine." = "Wähle die Objekte, deren Quarantäne entfernt werden soll.";
 "Choose…" = "Auswählen …";
 "Close" = "Schließen";
@@ -60,6 +61,7 @@
 "Show All" = "Alle einblenden";
 "Show Window" = "Fenster anzeigen";
 "They open without Gatekeeper's \"downloaded from the internet\" check." = "Sie öffnen sich ohne Gatekeepers Prüfung „aus dem Internet geladen“.";
+"Updates" = "Updates";
 "Waiting for administrator…" = "Warte auf Administrator …";
 "Wasn't quarantined" = "War nicht in Quarantäne";
 "Window" = "Fenster";

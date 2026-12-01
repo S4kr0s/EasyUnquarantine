@@ -6,6 +6,21 @@ import XCTest
 /// A fresh folder per test, removed afterwards (permissions and flags are restored first).
 class FixtureTestCase: XCTestCase {
     var root: URL!
+    private var defaultsSuite: String?
+
+    /// A throwaway defaults domain. Its name is a path inside the test's folder, so cfprefsd keeps its plist
+    /// there and it goes with the folder (a plain suite name leaves an empty plist in ~/Library/Preferences
+    /// for every test, even after removePersistentDomain).
+    func makeDefaults() -> UserDefaults {
+        let suite = root.appendingPathComponent("defaults-\(UUID().uuidString)").path
+        defaultsSuite = suite
+        return UserDefaults(suiteName: suite)!
+    }
+
+    /// Opens the same domain again, as a later launch would.
+    func reopenDefaults() -> UserDefaults {
+        UserDefaults(suiteName: defaultsSuite!)!
+    }
 
     override func setUpWithError() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("UnquarantineTests-\(UUID().uuidString)")
@@ -17,6 +32,10 @@ class FixtureTestCase: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        if let defaultsSuite {
+            UserDefaults.standard.removePersistentDomain(forName: defaultsSuite)
+            self.defaultsSuite = nil
+        }
         guard let root else { return }
         let unlock = Process()
         unlock.executableURL = URL(fileURLWithPath: "/bin/sh")

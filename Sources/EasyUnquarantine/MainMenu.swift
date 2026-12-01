@@ -1,5 +1,7 @@
 import AppKit
 import EasyKit
+import EasyUpdater
+import UnquarantineCore
 
 /// The menu bar: app, File and Window menus.
 @MainActor enum MainMenu {
@@ -8,6 +10,10 @@ import EasyKit
 
         let app = NSMenu()
         app.addItem(AboutWindow.menuItem { [unowned delegate] in delegate.about })
+        // Disabled until the updater starts (never during a droplet run), then replaced by EasyUpdater's item.
+        UpdaterMenu.add(to: app, title: String(localized: "Check for Updates…"), launch: delegate.launch) {
+            $0.makeMenuItem()
+        }
         app.addItem(.separator())
         app.addItem(item(String(localized: "Settings…"), #selector(AppDelegate.showSettings), ",", delegate))
         app.addItem(.separator())

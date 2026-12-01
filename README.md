@@ -14,6 +14,11 @@ alert when notifications are off or something failed.
 Only use this on apps you trust: it bypasses Gatekeeper's check for those items. The app warns about this
 once. See [SECURITY.md](SECURITY.md) for how the admin retry is kept safe.
 
+Privacy: no telemetry or analytics. The only network contact is the update check (Sparkle): it reads
+`appcast.xml` from github.com and downloads updates from GitHub's release asset hosts
+(`objects.githubusercontent.com`, `release-assets.githubusercontent.com`). Turn off automatic checks in Settings.
+The About window's links (sakros.de, the GitHub repository) open in your browser only when you click them.
+
 Replacing the old AppleScript version: the first launch replaces its Quick Action automatically and offers to
 move `/Applications/Unquarantine.app` to the Trash.
 
