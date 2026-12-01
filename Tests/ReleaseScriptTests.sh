@@ -801,6 +801,14 @@ run scripts/release-notes.sh 2.3.4
 check "notes: a Setext = heading ends an empty section" test -z "$OUTPUT"
 run scripts/release-check.sh v2.3.4
 check "check: refuses an empty section before a Setext heading" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n```\n\n```\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a section with only an empty fence has no notes" test -z "$OUTPUT"
+run scripts/release-check.sh v2.3.4
+check "check: refuses a section with only an empty fence" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n~~~\nmake\n~~~\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a fence with code in it is notes" test "$OUTPUT" = $'~~~\nmake\n~~~'
 print -r -- $'# Changelog\n\n## [2.3.4]\n- Real.\n\nOlder\n-----\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a Setext - heading ends the section" test "$OUTPUT" = "- Real."
@@ -820,7 +828,7 @@ run scripts/release-notes.sh 2.3.3
 check "notes: trailing spaces on an undated heading" test "$OUTPUT" = "- Older."
 print -r -- $'# Changelog\n\n## [Unreleased]\n```make``` runs it.\n\n## [2.3.4]\n- Real.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
-check "notes: ```code``` opening a paragraph is no fence" test "$OUTPUT" = "- Real."
+check 'notes: ```code``` opening a paragraph is no fence' test "$OUTPUT" = "- Real."
 print -r -- $'# Changelog\n\n## [2.3.4]\n### Fixed\n---\n- Real.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: --- under an ATX subheading is a rule" test "$OUTPUT" = $'### Fixed\n---\n- Real.'

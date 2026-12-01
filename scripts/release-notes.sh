@@ -6,7 +6,8 @@ set -euo pipefail
 cd "${0:A:h:h}"
 VERSION=${1:?usage: release-notes.sh <version>}
 awk -v head="## [$VERSION]" '
-    # Notes that are only hidden HTML comments or subheadings (### Fixed) are no notes (shown stays 0).
+    # Notes that are only hidden HTML comments, subheadings (### Fixed) or fence lines with nothing between
+    # them are no notes (shown stays 0); fence lines are still printed around their code.
     # A list item, fence or ATX heading line: never part of a paragraph.
     function block(s) { return s ~ /^ ? ? ?([-*+]|[0-9]+[.)])([ \t]|$)/ || fenceline(s) || s ~ /^ ? ? ?#+([ \t]|$)/ || s ~ /^ ? ? ?>/ || s ~ /^ ? ? ?(\*[ \t]*\*[ \t]*\*[* \t]*|_[ \t]*_[ \t]*_[_ \t]*)$/ }
     # A fence line: ~~~, or ``` with no backtick after its run (```x``` opens a paragraph with a code span).
@@ -44,11 +45,11 @@ awk -v head="## [$VERSION]" '
     match($0, /^ ? ? ?(```+|~~~+)/) {
         mark = substr($0, RSTART, RLENGTH); sub(/^ */, "", mark)
         # The info string of a backtick fence holds no backtick: ```x``` starts a paragraph with a code span.
-        if (fence == "" && !(mark ~ /^`/ && substr($0, RSTART + RLENGTH) ~ /`/)) { fence = mark; keep(); next }
+        if (fence == "" && !(mark ~ /^`/ && substr($0, RSTART + RLENGTH) ~ /`/)) { fence = mark; keep(1); next }
         # mark is the whole leading run of the line, so only whitespace may follow it: "~~~ ~~~" is no closer.
         c = substr(fence, 1, 1); rest = substr($0, RSTART + RLENGTH)
         if (substr(mark, 1, 1) == c && length(mark) >= length(fence) && rest ~ /^[ \t]*$/) {
-            fence = ""; keep(); next
+            fence = ""; keep(1); next
         }
     }
     fence != "" { keep(); next }
