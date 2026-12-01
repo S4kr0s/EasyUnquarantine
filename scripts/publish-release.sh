@@ -93,27 +93,38 @@ REPO_ARGS=(--repo "github.com/$RELEASE_REPO")
 # real title.
 DRAFT_TITLE="EasyUnquarantine $VERSION (publishing, run ${GITHUB_RUN_ID:-local}.${GITHUB_RUN_ATTEMPT:-0}.$$)"
 create=(gh release create "v$VERSION" "$ZIP" "$APPCAST" --title "$DRAFT_TITLE" --notes-file "$NOTES" --verify-tag $REPO_ARGS --draft)
-publish=(gh release edit "v$VERSION" --draft=false --title "EasyUnquarantine $VERSION" $REPO_ARGS --latest)
+# Publishing and deleting go to the draft's own API URL (its release id), never by tag: a release someone
+# saves under the tag meanwhile is never published or deleted by this run.
+API=(gh api --hostname github.com)
+publish() { "${API[@]}" -X PATCH "$1" -F draft=false -f name="EasyUnquarantine $VERSION" -f make_latest=true >/dev/null }
 if (( DRY_RUN )); then
     print -r -- "${(q-)create[@]}"
-    print -r -- "${(q-)publish[@]}"
+    print -r -- "${(q-)API[@]} -X PATCH repos/$RELEASE_REPO/releases/<this run's draft> -F draft=false -f name=${(q-):-EasyUnquarantine $VERSION} -f make_latest=true"
     cat "$NOTES"
     exit 0
 fi
 is_draft() { [[ $(gh release view "v$VERSION" $REPO_ARGS --json isDraft --jq .isDraft 2>/dev/null) == true ]] }
 # A draft that is already there is someone's (a maintainer's notes, or a stopped run): never touched.
 is_draft && { print -u2 "publish-release: $RELEASE_REPO already has a draft for v$VERSION; publish or delete it, then rerun"; exit 1; }
-# Deletes the draft this run created (by its title), never a published release or someone else's draft.
-drop_draft() {
-    [[ $(gh release view "v$VERSION" $REPO_ARGS --json isDraft,name --jq '"\(.isDraft) \(.name)"' 2>/dev/null) == "true $DRAFT_TITLE" ]] \
-        || return 0
-    gh release delete "v$VERSION" $REPO_ARGS --yes
+# Prints the API path of the draft this run created: the release under the tag that is a draft with this
+# run's title. Title and URL come from one response, so the path is that release's, by id.
+our_draft() {
+    local r
+    r=$(gh release view "v$VERSION" $REPO_ARGS --json isDraft,apiUrl,name --jq '"\(.isDraft) \(.apiUrl) \(.name)"' 2>/dev/null) || return 1
+    [[ $r == "true "*" $DRAFT_TITLE" ]] || return 1
+    r=${${r#true }%% *}
+    [[ $r == https://api.github.com/repos/$RELEASE_REPO/releases/<-> ]] || return 1
+    print -r -- ${r#https://api.github.com/}
 }
+# Deletes the draft this run created, never a published release or someone else's draft.
+drop_draft() { local d; d=$(our_draft) || return 0; "${API[@]}" -X DELETE "$d" >/dev/null }
 "${create[@]}" || { print -u2 "publish-release: gh release create failed; deleting its draft"; drop_draft; exit 1; }
+DRAFT=$(our_draft) \
+    || { print -u2 "publish-release: cannot find the draft this run created for v$VERSION (replaced or published meanwhile?); publishing nothing"; exit 1; }
 if [[ $(github_commit "v$VERSION") != "$TAG_COMMIT" ]]; then
     print -u2 "publish-release: $RELEASE_REPO's v$VERSION moved while publishing; it is no longer $TAG_COMMIT. Deleting the draft."
-    drop_draft
+    "${API[@]}" -X DELETE "$DRAFT" >/dev/null
     exit 1
 fi
 # A failed publish leaves no draft behind, so a rerun of the workflow starts clean.
-"${publish[@]}" || { print -u2 "publish-release: publishing the draft failed; deleting it"; drop_draft; exit 1; }
+publish "$DRAFT" || { print -u2 "publish-release: publishing the draft failed; deleting it"; "${API[@]}" -X DELETE "$DRAFT" >/dev/null; exit 1; }

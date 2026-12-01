@@ -55,10 +55,14 @@ VERSION=$(<VERSION)
 [[ $MODE == release && -n ${VERSION_OVERRIDE:-} ]] && die "VERSION_OVERRIDE is for local tests, not --release"
 [[ $VERSION =~ '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' ]] || die "VERSION must be MAJOR.MINOR.PATCH, got '$VERSION'"
 # A shallow clone's commit count is not the build number (CI checks out with fetch-depth: 0).
-[[ $MODE == release && -z ${BUILD_NUMBER:-} && $(git rev-parse --is-shallow-repository 2>/dev/null) == true ]] \
+[[ $MODE == release && $(git rev-parse --is-shallow-repository 2>/dev/null) == true ]] \
     && die "this is a shallow clone; a release's build number is the full commit count (git fetch --unshallow)"
 if [[ -n ${BUILD_NUMBER:-} ]]; then
     BUILD=$BUILD_NUMBER
+    # With git history a release's build number is the commit count; BUILD_NUMBER may only restate it.
+    if [[ $MODE == release ]] && COUNT=$(git rev-list --count HEAD 2>/dev/null); then
+        [[ $BUILD == "$COUNT" ]] || die "BUILD_NUMBER $BUILD is not the commit count $COUNT; a release's build number is the commit count"
+    fi
 else
     BUILD=$(git rev-list --count HEAD 2>/dev/null) || die "no git history for the build number; set BUILD_NUMBER"
 fi

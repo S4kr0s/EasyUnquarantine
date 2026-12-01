@@ -140,6 +140,8 @@ PUB=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq=
 PAIR_PRIV=$("$ED25519" new)
 PAIR_PUB=$("$ED25519" public "$PAIR_PRIV")
 RELEASE_ENV=(SPARKLE_PUBLIC_KEY=$PUB CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=7)
+# A checkout with git history stamps its commit count; a release refuses a BUILD_NUMBER that differs.
+RELEASE_GIT_ENV=(${RELEASE_ENV:#BUILD_NUMBER=*})
 
 TEST="dev build stamps VERSION and the commit count"
 new_checkout dev
@@ -259,7 +261,7 @@ ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
 check "edited key file refused" test $STATUS -ne 0
 print -r -- "$FILEKEY" > "$ROOT/outside-key"
 (cd "$CHECKOUT" && rm sparkle_public_key && ln -s "$ROOT/outside-key" sparkle_public_key && git add -A && git commit -qm link)
-ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
+ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=2
 check "committed symlink key file refused" test $STATUS -ne 0
 check "says it is a symlink" contains "$OUTPUT" "sparkle_public_key is a symlink"
 
@@ -375,6 +377,21 @@ ARGS="--release" run SPARKLE_PUBLIC_KEY=$PUB CODESIGN_IDENTITIES="$ONE_ID"
 check "exit 1" test $STATUS -ne 0
 check "says why" contains "$OUTPUT" "this is a shallow clone"
 check "nothing built" test ! -e "$CHECKOUT/build"
+ARGS="--release" run SPARKLE_PUBLIC_KEY=$PUB CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
+check "BUILD_NUMBER does not get past it" contains "$OUTPUT" "this is a shallow clone"
+
+TEST="a release's build number is the commit count"
+new_checkout relcount
+(cd "$CHECKOUT" && git init -q && git add -A && git commit -qm 1 && git commit -q --allow-empty -m 2)
+ARGS="--release" run $RELEASE_ENV
+check "BUILD_NUMBER other than the count refused" test $STATUS -ne 0
+check "says why" contains "$OUTPUT" "BUILD_NUMBER 7 is not the commit count 2"
+check "nothing built" test ! -e "$CHECKOUT/build/EasyUnquarantine.app"
+new_checkout relcount2
+(cd "$CHECKOUT" && git init -q && git add -A && git commit -qm 1 && git commit -q --allow-empty -m 2)
+ARGS="--release" run $RELEASE_ENV BUILD_NUMBER=2
+check "BUILD_NUMBER equal to the count is fine" test $STATUS -eq 0
+check "build number = 2 commits" test "$(plist CFBundleVersion)" = 2
 
 TEST="dev build: no feed, Sparkle embedded ad hoc"
 new_checkout devsparkle
@@ -476,40 +493,40 @@ TEST="a release build refuses a checkout with uncommitted changes"
 new_checkout dirty
 print -l calls.log build/ > "$CHECKOUT/.gitignore"
 (cd "$CHECKOUT" && git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm 1)
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "clean checkout builds" test $STATUS -eq 0
 print "// edit" >> "$CHECKOUT/Info.plist"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "modified file: exit 1" test $STATUS -ne 0
 check "modified file: message" contains "$OUTPUT" "need a clean checkout"
 git -C "$CHECKOUT" checkout -q Info.plist
 print "let x = 1" > "$CHECKOUT/Extra.swift"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "untracked file: exit 1" test $STATUS -ne 0
 check "untracked file: message" contains "$OUTPUT" "need a clean checkout"
 rm "$CHECKOUT/Extra.swift"
 print "Extra.swift" >> "$CHECKOUT/.git/info/exclude"
 print '"x" = "y";' > "$CHECKOUT/Resources/de.lproj/Extra.strings"
 print "Extra.strings" >> "$CHECKOUT/.git/info/exclude"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "ignored file in Resources: exit 1" test $STATUS -ne 0
 check "ignored file in Resources: message" contains "$OUTPUT" "need a clean checkout"
 rm "$CHECKOUT/Resources/de.lproj/Extra.strings"
 mkdir -p "$CHECKOUT/Sources/EasyUnquarantine"; print "let x = 1" > "$CHECKOUT/Sources/EasyUnquarantine/Extra.swift"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "ignored file in Sources: exit 1" test $STATUS -ne 0
 rm -r "$CHECKOUT/Sources"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "clean again builds" test $STATUS -eq 0
 print '{ "pins" : [ ], "version" : 3 }' > "$CHECKOUT/Package.resolved"
 git -C "$CHECKOUT" add Package.resolved; git -C "$CHECKOUT" -c user.name=t -c user.email=t@t commit -qm lockfile
-ARGS="--release" run $RELEASE_ENV SWIFT_STUB_RESOLVE=1
+ARGS="--release" run $RELEASE_GIT_ENV SWIFT_STUB_RESOLVE=1
 check "rewritten lockfile: exit 1" test $STATUS -ne 0
 check "rewritten lockfile: message" contains "$OUTPUT" "changed Package.resolved"
 git -C "$CHECKOUT" checkout -q Package.resolved
 git -C "$CHECKOUT" config status.showUntrackedFiles no
 mkdir -p "$CHECKOUT/Sources/EasyUnquarantine"; print "let x = 1" > "$CHECKOUT/Sources/EasyUnquarantine/Extra.swift"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "untracked file hidden by status.showUntrackedFiles=no: exit 1" test $STATUS -ne 0
 rm -r "$CHECKOUT/Sources"; git -C "$CHECKOUT" config --unset status.showUntrackedFiles
 DEP=$CHECKOUT/.build/checkouts/EasyKit
@@ -518,43 +535,43 @@ mkdir -p "$DEP"; git -C "$DEP" init -q; print "let k = 1" > "$DEP/Kit.swift"
 git -C "$DEP" add -A; git -C "$DEP" -c user.name=t -c user.email=t@t commit -qm kit
 print -r -- "{ \"pins\" : [ { \"identity\" : \"easykit\", \"state\" : { \"revision\" : \"$(git -C "$DEP" rev-parse HEAD)\", \"version\" : \"1.0.0\" } } ], \"version\" : 3 }" > "$CHECKOUT/Package.resolved"
 git -C "$CHECKOUT" add Package.resolved; git -C "$CHECKOUT" -c user.name=t -c user.email=t@t commit -qm pins
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "pinned, clean dependency checkout: exit 0" test $STATUS -eq 0
 print "let k = 2" > "$DEP/Kit.swift"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "edited dependency checkout: exit 1" test $STATUS -ne 0
 check "edited dependency checkout: message" contains "$OUTPUT" "EasyKit has local changes"
 git -C "$DEP" checkout -q Kit.swift; print "let x = 1" > "$DEP/New.swift"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "untracked file in a dependency checkout: exit 1" test $STATUS -ne 0
 rm "$DEP/New.swift"
 print "Local.swift" >> "$DEP/.git/info/exclude"; print "let y = 1" > "$DEP/Local.swift"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "ignored file in a dependency checkout: exit 1" test $STATUS -ne 0
 rm "$DEP/Local.swift"
 mv "$DEP" "$ROOT/elsewhere-kit"; ln -s "$ROOT/elsewhere-kit" "$DEP"
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "symlinked dependency checkout: exit 1" test $STATUS -ne 0
 check "symlinked dependency checkout: message" contains "$OUTPUT" "is not a plain folder"
-ARGS="--release" run $RELEASE_ENV SWIFTPM_BUILD_DIR="$ROOT/elsewhere-build"
+ARGS="--release" run $RELEASE_GIT_ENV SWIFTPM_BUILD_DIR="$ROOT/elsewhere-build"
 check "release with another SwiftPM build folder: exit 1" test $STATUS -ne 0
 check "release with another SwiftPM build folder: message" contains "$OUTPUT" "unset SWIFTPM_BUILD_DIR"
 rm "$DEP"; mv "$ROOT/elsewhere-kit" "$DEP"
 for flag in --assume-unchanged --skip-worktree; do
     git -C "$DEP" update-index $flag Kit.swift; print "let k = 3" > "$DEP/Kit.swift"
-    ARGS="--release" run $RELEASE_ENV
+    ARGS="--release" run $RELEASE_GIT_ENV
     check "dependency edit hidden by $flag: exit 1" test $STATUS -ne 0
     check "dependency edit hidden by $flag: message" contains "$OUTPUT" "hidden by assume-unchanged or skip-worktree"
     git -C "$DEP" update-index ${flag/--/--no-} Kit.swift; git -C "$DEP" checkout -q Kit.swift
 done
 git -C "$DEP" -c user.name=t -c user.email=t@t commit -q --allow-empty -m moved
-ARGS="--release" run $RELEASE_ENV
+ARGS="--release" run $RELEASE_GIT_ENV
 check "dependency checkout at another revision: exit 1" test $STATUS -ne 0
 check "dependency checkout at another revision: message" contains "$OUTPUT" "not a revision Package.resolved pins"
 rm -rf "$CHECKOUT/.build/checkouts"
 for flag in --assume-unchanged --skip-worktree; do
     git -C "$CHECKOUT" update-index $flag Info.plist
-    ARGS="--release" run $RELEASE_ENV
+    ARGS="--release" run $RELEASE_GIT_ENV
     check "$flag file: exit 1" test $STATUS -ne 0
     check "$flag file: message" contains "$OUTPUT" "assume-unchanged or skip-worktree"
     git -C "$CHECKOUT" update-index ${flag/--/--no-} Info.plist
@@ -640,14 +657,14 @@ check "no notarytool call" test -z "$(grep notarytool "$CALLS")"
 TEST="the release bundle carries the Quick Action and the stamped versions"
 new_checkout releasebundle
 (cd "$CHECKOUT" && git init -q && git add -A && git commit -qm 1)
-ARGS="--release" run $RELEASE_ENV NOTARY_PROFILE=prof SPARKLE_PUBLIC_KEY=$PAIR_PUB SPARKLE_PRIVATE_KEY=$PAIR_PRIV
+ARGS="--release" run $RELEASE_ENV BUILD_NUMBER=1 NOTARY_PROFILE=prof SPARKLE_PUBLIC_KEY=$PAIR_PUB SPARKLE_PRIVATE_KEY=$PAIR_PRIV
 check "exit 0" test $STATUS -eq 0
 check "Quick Action template" test -f "$CHECKOUT/build/EasyUnquarantine.app/Contents/Resources/Remove Quarantine.workflow/Contents/document.wflow"
 check "short version from VERSION" test "$(plist CFBundleShortVersionString)" = "$(<$CHECKOUT/VERSION)"
 check "SUFeedURL read back" test "$(plist SUFeedURL)" = https://github.com/S4kr0s/EasyUnquarantine/releases/latest/download/appcast.xml
 check "SUPublicEDKey read back" test "$(plist SUPublicEDKey)" = $PAIR_PUB
 ZIPPED=$(unzip -p "$CHECKOUT/build/release/EasyUnquarantine-1.0.0.zip" EasyUnquarantine.app/Contents/Info.plist | plutil -extract CFBundleVersion raw -o - - 2>/dev/null)
-check "the zip holds the stamped build" test "$ZIPPED" = 7
+check "the zip holds the stamped build (the commit count)" test "$ZIPPED" = 1
 ZIPPED=$(unzip -p "$CHECKOUT/build/release/EasyUnquarantine-1.0.0.zip" EasyUnquarantine.app/Contents/Info.plist | plutil -extract EasyUnquarantineSourceCommit raw -o - - 2>/dev/null)
 check "the zip holds the source commit" test "$ZIPPED" = "$(git -C "$CHECKOUT" rev-parse HEAD)"
 
@@ -698,6 +715,9 @@ mkdir -p "$STUBS/ghpath"
 print -r -- '#!/bin/zsh
 print -r -- "gh $*${GH_HOST:+ [GH_HOST=$GH_HOST]}${GH_REPO:+ [GH_REPO=$GH_REPO]}" >> "$GH_LOG"
 if [[ $1 == api ]]; then
+    # By release id (the draft this run created): PATCH publishes it (fails with GH_EDIT_RC), DELETE deletes it.
+    [[ $* == *"-X PATCH repos/"*/releases/<->* ]] && exit ${GH_EDIT_RC:-0}
+    [[ $* == *"-X DELETE repos/"*/releases/<->* ]] && exit 0
     p=${${(M)@:#repos/*}[1]}
     case $p in
         */commits/tags/*) t=${p##*/commits/tags/}
@@ -708,19 +728,20 @@ if [[ $1 == api ]]; then
     esac
     exit 0
 fi
-[[ $1 == release && $2 == edit && -n ${GH_EDIT_RC:-} ]] && exit $GH_EDIT_RC
 if [[ $1 == release && $2 == create ]]; then
     for (( i = 1; i <= $#; i++ )); do [[ ${@[i]} == --title ]] && print -r -- "${@[i+1]}" > "$GH_LOG.title"; done
 fi
 # view: before this run creates its draft, GH_DRAFT_BEFORE says whether someone else has one; after it,
-# GH_IS_DRAFT (default true), titled as created unless GH_DRAFT_NAME says another draft replaced it.
+# GH_IS_DRAFT (default true), titled as created (release id 42) unless GH_DRAFT_NAME says another draft
+# (id 99) replaced it.
 if [[ $1 == release && $2 == view ]]; then
     if grep -q "release create" "$GH_LOG"; then
         draft=${GH_IS_DRAFT:-true} name=${GH_DRAFT_NAME:-$(<$GH_LOG.title)}
     else
         draft=${GH_DRAFT_BEFORE:-false} name="Maintainer notes"
     fi
-    [[ $* == *"--jq .isDraft"* ]] && print -r -- $draft || print -r -- "$draft $name"
+    [[ $name == $(<$GH_LOG.title 2>/dev/null) ]] && id=42 || id=99
+    [[ $* == *"--jq .isDraft"* ]] && print -r -- $draft || print -r -- "$draft https://api.github.com/repos/S4kr0s/EasyUnquarantine/releases/$id $name"
     exit 0
 fi
 for (( i = 1; i <= $#; i++ )); do [[ ${@[i]} == --notes-file ]] && cat "${@[i+1]}" >> "$GH_LOG"; done
@@ -806,6 +827,14 @@ run scripts/release-notes.sh 2.3.4
 check "notes: a section with only an empty fence has no notes" test -z "$OUTPUT"
 run scripts/release-check.sh v2.3.4
 check "check: refuses a section with only an empty fence" contains "$OUTPUT" "no notes for 2.3.4"
+for html in '<div></div>' '<p>\n</p>' '<details><summary></summary></details>'; do
+    print -r -- "# Changelog"$'\n\n'"## [2.3.4]"$'\n'"${(g::)html}"$'\n\n'"## [2.3.3]"$'\n'"- Old." > "$CHECKOUT/CHANGELOG.md"
+    run scripts/release-check.sh v2.3.4
+    check "check: refuses a section of empty HTML (${html//\\n/ })" contains "$OUTPUT" "no notes for 2.3.4"
+done
+print -r -- $'# Changelog\n\n## [2.3.4]\n<p>Fixed a crash.</p>\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: HTML with text in it is notes" test $STATUS -eq 0
 for rule in '---' '***' '- - -' '* * *\n___'; do
     print -r -- "# Changelog"$'\n\n'"## [2.3.4]"$'\n'"${(g::)rule}"$'\n\n'"## [2.3.3]"$'\n'"- Old." > "$CHECKOUT/CHANGELOG.md"
     run scripts/release-notes.sh 2.3.4
@@ -1087,7 +1116,7 @@ $G checkout -q CHANGELOG.md
 SIDE=$($G commit-tree -p HEAD -m side1 'HEAD^{tree}'); SIDE=$($G commit-tree -p $SIDE -m side2 'HEAD^{tree}')
 git -C "$ROOT/github.git" fetch -q "$CHECKOUT" "$SIDE" && git -C "$ROOT/github.git" update-ref refs/tags/v2.3.3 $SIDE
 run scripts/publish-release.sh --dry-run
-check "publish: a tag that was never released doesn't count" test -z "${(M)OUTPUT:#*is not above*}"
+check "publish: a tag that was never released doesn't count" test $STATUS -eq 0
 print v2.3.3 > "$GH_RELEASES"
 run scripts/publish-release.sh --dry-run
 check "publish: refuses a build number below an earlier release's on GitHub" contains "$OUTPUT" "build 3 is not above v2.3.3's build 5"
@@ -1129,11 +1158,11 @@ check "publish (live): --verify-tag --repo github.com/S4kr0s/EasyUnquarantine" c
 # The feed is releases/latest: this release has the highest build, so it must be latest whatever its
 # version or date (GitHub would otherwise keep a higher version such as v2.0.0 as latest).
 check "publish (live): uploads a draft first" contains "$(<$GH_LOG)" "--repo github.com/S4kr0s/EasyUnquarantine --draft"
-check "publish (live): then publishes it as latest" contains "$(<$GH_LOG)" "gh release edit v2.3.4 --draft=false --title EasyUnquarantine 2.3.4 --repo github.com/S4kr0s/EasyUnquarantine --latest"
+check "publish (live): then publishes that draft, by its id, as latest" contains "$(<$GH_LOG)" "gh api --hostname github.com -X PATCH repos/S4kr0s/EasyUnquarantine/releases/42 -F draft=false -f name=EasyUnquarantine 2.3.4 -f make_latest=true"
 check "publish (live): releases listed from github.com's S4kr0s/EasyUnquarantine" contains "$(<$GH_LOG)" "gh api --hostname github.com --paginate repos/S4kr0s/EasyUnquarantine/releases"
 check "publish (live): GH_HOST doesn't reach gh" test -z "$(grep -l 'GH_HOST=' "$GH_LOG")"
 check "publish (live): GH_REPO doesn't reach gh" test -z "$(grep -l 'GH_REPO=' "$GH_LOG")"
-check "publish (live): no draft deleted" test -z "$(grep 'release delete' "$GH_LOG")"
+check "publish (live): no draft deleted" test -z "$(grep -e 'release delete' -e '-X DELETE' "$GH_LOG")"
 check "publish (live): notes passed" contains "$(<$GH_LOG)" "- The thing."
 # The tag moves on GitHub while the release is prepared: nothing is published.
 rm -f "$GH_LOG"; : > "$GH_RELEASES"
@@ -1141,8 +1170,8 @@ run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/
 check "publish (tag moved): exit 1" test $STATUS -ne 0
 check "publish (tag moved): says so" contains "$OUTPUT" "moved while publishing"
 check "publish (tag moved): only a draft was created" contains "$(<$GH_LOG)" "--repo github.com/S4kr0s/EasyUnquarantine --draft"
-check "publish (tag moved): the draft is never published" test -z "$(grep 'release edit' "$GH_LOG")"
-check "publish (tag moved): the draft is deleted" contains "$(<$GH_LOG)" "gh release delete v2.3.4 --repo github.com/S4kr0s/EasyUnquarantine --yes"
+check "publish (tag moved): the draft is never published" test -z "$(grep -e 'release edit' -e '-X PATCH' "$GH_LOG")"
+check "publish (tag moved): the draft is deleted" contains "$(<$GH_LOG)" "gh api --hostname github.com -X DELETE repos/S4kr0s/EasyUnquarantine/releases/42"
 # The first release: no release published yet.
 rm -f "$GH_LOG"; : > "$GH_RELEASES"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 scripts/publish-release.sh
@@ -1153,29 +1182,36 @@ rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_IS_DRAFT=false scripts/publish-release.sh
 check "publish (live): a failed gh fails the publish" test $STATUS -ne 0
 check "publish (live): that failure came from gh release create" contains "$(<$GH_LOG)" "gh release create v2.3.4"
-check "publish (live): a published release is never deleted" test -z "$(grep 'release delete' "$GH_LOG")"
+check "publish (live): a published release is never deleted" test -z "$(grep -e 'release delete' -e '-X DELETE' "$GH_LOG")"
 # An upload that fails after the draft exists: the draft goes, so a rerun starts clean.
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_IS_DRAFT=true scripts/publish-release.sh
 check "publish (failed upload): exit 1" test $STATUS -ne 0
-check "publish (failed upload): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh release delete v2.3.4"
+check "publish (failed upload): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh api --hostname github.com -X DELETE repos/S4kr0s/EasyUnquarantine/releases/42"
 # The create fails and the draft found under the tag is someone else's (saved meanwhile): it stays.
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_RC=1 GH_DRAFT_NAME="Maintainer notes" scripts/publish-release.sh
 check "publish (failed create, other draft): exit 1" test $STATUS -ne 0
-check "publish (failed create, other draft): that draft is not deleted" test -z "$(grep 'release delete' "$GH_LOG")"
+check "publish (failed create, other draft): that draft is not deleted" test -z "$(grep -e 'release delete' -e '-X DELETE' "$GH_LOG")"
 # GitHub rejects the final publish: the draft goes, so rerunning the workflow starts clean.
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_EDIT_RC=1 scripts/publish-release.sh
 check "publish (failed publish): exit 1" test $STATUS -ne 0
-check "publish (failed publish): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh release delete v2.3.4"
+check "publish (failed publish): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh api --hostname github.com -X DELETE repos/S4kr0s/EasyUnquarantine/releases/42"
+# Someone replaces the draft under the tag after it was uploaded: theirs is neither published nor deleted.
+rm -f "$GH_LOG"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_DRAFT_NAME="Maintainer notes" scripts/publish-release.sh
+check "publish (draft replaced): exit 1" test $STATUS -ne 0
+check "publish (draft replaced): says so" contains "$OUTPUT" "cannot find the draft this run created"
+check "publish (draft replaced): nothing published" test -z "$(grep -e 'release edit' -e '-X PATCH' "$GH_LOG")"
+check "publish (draft replaced): nothing deleted" test -z "$(grep -e 'release delete' -e '-X DELETE' "$GH_LOG")"
 # A draft someone saved for the tag before the run: refused, and neither replaced nor deleted.
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_DRAFT_BEFORE=true scripts/publish-release.sh
 check "publish (existing draft): exit 1" test $STATUS -ne 0
 check "publish (existing draft): says so" contains "$OUTPUT" "already has a draft for v2.3.4"
 check "publish (existing draft): nothing created" test -z "$(grep 'release create' "$GH_LOG")"
-check "publish (existing draft): nothing deleted" test -z "$(grep 'release delete' "$GH_LOG")"
+check "publish (existing draft): nothing deleted" test -z "$(grep -e 'release delete' -e '-X DELETE' "$GH_LOG")"
 
 # The workflows: release.yml runs only for v* tags, in the release environment, with the full history.
 WF=$REPO/.github/workflows/release.yml
@@ -1189,6 +1225,8 @@ check "release.yml: publishes" grep -q 'scripts/publish-release.sh' "$WF"
 # No condition may skip a step or job; only the cleanup step runs always.
 check "release.yml: the only condition is the cleanup's always()" test "$(grep -E '^[[:space:]]*(- )?if:' "$WF" | tr -d ' ')" = "if:always()"
 job() { awk -v j="  $1:" '$0 == j {f=1; next} f && /^  [a-z_-]*:$/ {f=0} f' "$WF" }
+# A failed certificate import stops its step before its own rm: the always() cleanup removes the file.
+check "release.yml: cleanup removes the certificate file" contains "$(awk '/- name: Remove the keychain and key/{f=1} f' "$WF")" 'rm -f "$RUNNER_TEMP/cert.p12"'
 check "release.yml: preflight checks the tag" contains "$(job preflight)" 'scripts/release-check.sh "$GITHUB_REF_NAME"'
 # The "Tag is not released yet" step, run with a gh stand-in: only a confirmed 404 lets the tag through.
 awk '/- name: Tag is not released yet/{f=1} f&&/run: \|/{r=1;next} r&&/^      - |^  [a-z]/{exit} r' "$WF" | sed 's/^          //' > "$ROOT/released.sh"
