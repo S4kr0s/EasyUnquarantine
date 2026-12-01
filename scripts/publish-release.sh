@@ -54,7 +54,13 @@ TAG_COMMIT=$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}" 2>/dev/nul
     || { print -u2 "publish-release: this is a shallow clone; build numbers need the full history (git fetch --unshallow)"; exit 1; }
 # The commit a tag names on github.com, asked through GitHub's API (git's url.insteadOf rewrites could
 # send ls-remote to a mirror instead); an annotated tag resolves to its commit.
-github_commit() { gh api --hostname github.com "repos/$RELEASE_REPO/commits/tags/$1" --jq .sha 2>/dev/null || true }
+# The ref must be refs/tags/<tag>: GitHub answers `commits/tags/<tag>` with a 422 error body, not a SHA.
+github_commit() {
+    local sha
+    sha=$(gh api --hostname github.com "repos/$RELEASE_REPO/commits/refs/tags/$1" --jq .sha 2>/dev/null) || sha=
+    [[ $sha =~ '^[0-9a-f]{40}$' ]] && print -r -- $sha
+    return 0
+}
 # gh release create --verify-tag uses GitHub's tag, so it must be the commit built here.
 REMOTE_TAG=$(github_commit "v$VERSION")
 [[ $REMOTE_TAG == "$TAG_COMMIT" ]] \
