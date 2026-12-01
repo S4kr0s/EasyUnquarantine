@@ -154,6 +154,7 @@ check "build number = 2 commits" test "$(plist CFBundleVersion)" = 2
 check "minimum macOS 15.0" test "$(plist LSMinimumSystemVersion)" = 15.0
 check "source commit stamped" test "$(plist EasyUnquarantineSourceCommit)" = "$(git -C "$CHECKOUT" rev-parse HEAD)"
 check "signed with Apple Development, by hash" contains "$(<$CALLS)" "--sign 1111 "
+check "Apple Development: hardened runtime" contains "$(<$CALLS)" "--options runtime --sign 1111 "
 check "no Sparkle key in dev builds" test -z "$(plist SUPublicEDKey)"
 check "German strings copied" test -f "$CHECKOUT/build/EasyUnquarantine.app/Contents/Resources/de.lproj/Localizable.strings"
 check "icon copied" test -f "$CHECKOUT/build/EasyUnquarantine.app/Contents/Resources/AppIcon.icns"
@@ -163,6 +164,7 @@ new_checkout adhoc
 ARGS="" run CODESIGN_IDENTITIES="" BUILD_NUMBER=3
 check "exit 0" test $STATUS -eq 0
 check "ad-hoc signature" contains "$(<$CALLS)" "--sign - "
+check "ad hoc: no hardened runtime (it would refuse the ad-hoc Sparkle framework)" test -z "$(grep -e '--options runtime' "$CALLS")"
 
 TEST="missing git history fails clearly"
 new_checkout nogit
@@ -718,6 +720,8 @@ if [[ $1 == api ]]; then
     # By release id (the draft this run created): PATCH publishes it (fails with GH_EDIT_RC), DELETE deletes it.
     [[ $* == *"-X PATCH repos/"*/releases/<->* ]] && exit ${GH_EDIT_RC:-0}
     [[ $* == *"-X DELETE repos/"*/releases/<->* ]] && exit 0
+    # GET of a release by id: GH_PUBLISHED_ANYWAY says the failed PATCH did publish it.
+    [[ $* == *" repos/"*/releases/<->" --jq .draft"* ]] && { [[ -n ${GH_PUBLISHED_ANYWAY:-} ]] && print false || print true; exit 0 }
     p=${${(M)@:#repos/*}[1]}
     case $p in
         */commits/tags/*) t=${p##*/commits/tags/}
@@ -835,6 +839,15 @@ done
 print -r -- $'# Changelog\n\n## [2.3.4]\n<p>Fixed a crash.</p>\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: HTML with text in it is notes" test $STATUS -eq 0
+print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]: https://example.com/compare\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: refuses a section of only link reference definitions" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n- Fixed a crash.\n\n  ## Details\n  More text.\n- Second.\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: a ## heading inside a list item ends nothing" test "$OUTPUT" = $'- Fixed a crash.\n\n  ## Details\n  More text.\n- Second.'
+print -r -- $'# Changelog\n\n## [2.3.4]\n- Fixed a crash.\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-notes.sh 2.3.4
+check "notes: an unindented ## after a list item still ends the section" test "$OUTPUT" = "- Fixed a crash."
 for rule in '---' '***' '- - -' '* * *\n___'; do
     print -r -- "# Changelog"$'\n\n'"## [2.3.4]"$'\n'"${(g::)rule}"$'\n\n'"## [2.3.3]"$'\n'"- Old." > "$CHECKOUT/CHANGELOG.md"
     run scripts/release-notes.sh 2.3.4
@@ -1198,6 +1211,12 @@ rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_EDIT_RC=1 scripts/publish-release.sh
 check "publish (failed publish): exit 1" test $STATUS -ne 0
 check "publish (failed publish): the draft is deleted afterwards" contains "$(tail -1 "$GH_LOG")" "gh api --hostname github.com -X DELETE repos/S4kr0s/EasyUnquarantine/releases/42"
+# The publish request errors but GitHub did publish (the response was lost): the live release stays.
+rm -f "$GH_LOG"
+run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_EDIT_RC=1 GH_PUBLISHED_ANYWAY=1 scripts/publish-release.sh
+check "publish (published despite an error): exit 1" test $STATUS -ne 0
+check "publish (published despite an error): the release is not deleted" test -z "$(grep -e 'release delete' -e '-X DELETE' "$GH_LOG")"
+check "publish (published despite an error): says so" contains "$OUTPUT" "is published"
 # Someone replaces the draft under the tag after it was uploaded: theirs is neither published nor deleted.
 rm -f "$GH_LOG"
 run env GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=S4kr0s/EasyUnquarantine/.github/workflows/release.yml@refs/tags/v2.3.4 GH_DRAFT_NAME="Maintainer notes" scripts/publish-release.sh

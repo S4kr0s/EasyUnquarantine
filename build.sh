@@ -231,7 +231,8 @@ if [[ $MODE == release ]]; then
     "${CODESIGN_CMD[@]}" --verify --deep --strict --verbose=2 "$APP"
 else
     "${EMBED_SPARKLE_CMD[@]}" "$APP" --sign "${IDENTITY:--}" --framework "$SPARKLE_FRAMEWORK"
-    "${CODESIGN_CMD[@]}" --force --options runtime --sign "${IDENTITY:--}" "$APP"
+    # Ad hoc, no hardened runtime: its library validation would refuse the ad-hoc signed Sparkle framework.
+    "${CODESIGN_CMD[@]}" --force ${IDENTITY:+--options runtime} --sign "${IDENTITY:--}" "$APP"
 fi
 echo "Built $APP $VERSION ($BUILD), signed with: ${${IDENTITY:+$IDENTITY_NAME}:-ad-hoc}"
 

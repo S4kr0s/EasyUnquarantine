@@ -127,4 +127,14 @@ if [[ $(github_commit "v$VERSION") != "$TAG_COMMIT" ]]; then
     exit 1
 fi
 # A failed publish leaves no draft behind, so a rerun of the workflow starts clean.
-publish "$DRAFT" || { print -u2 "publish-release: publishing the draft failed; deleting it"; "${API[@]}" -X DELETE "$DRAFT" >/dev/null; exit 1; }
+# An error can also mean GitHub published it and the response was lost: only a release that is still a
+# draft is deleted.
+if ! publish "$DRAFT"; then
+    if [[ $("${API[@]}" "$DRAFT" --jq .draft 2>/dev/null) == true ]]; then
+        print -u2 "publish-release: publishing the draft failed; deleting it"
+        "${API[@]}" -X DELETE "$DRAFT" >/dev/null
+    else
+        print -u2 "publish-release: the publish request failed, but v$VERSION is published (or could not be checked); check the release by hand, nothing deleted"
+    fi
+    exit 1
+fi
