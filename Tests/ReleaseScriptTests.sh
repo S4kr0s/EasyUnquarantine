@@ -893,6 +893,9 @@ check "check: a quoted line alone is notes" test $STATUS -eq 0
 print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]: https://example.com/compare\n  "Compare\n  the versions"\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: refuses a link definition with a title over two lines" contains "$OUTPUT" "no notes for 2.3.4"
+print -r -- $'# Changelog\n\n## [2.3.4]\n[com\\]pare]: https://example.com/compare\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
+run scripts/release-check.sh v2.3.4
+check "check: refuses a link definition with an escaped bracket in its label" contains "$OUTPUT" "no notes for 2.3.4"
 print -r -- $'# Changelog\n\n## [2.3.4]\n[compare]: https://example.com/compare\n"Unclosed quote starts a paragraph\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-check.sh v2.3.4
 check "check: an unclosed quote after a link definition is notes (a paragraph, not a title)" test $STATUS -eq 0

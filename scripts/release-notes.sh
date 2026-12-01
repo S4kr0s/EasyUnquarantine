@@ -92,7 +92,7 @@ awk -v head="## [$VERSION]" '
             if (open != "") { if (index(line[i], open)) open = ""; title = dest = 0; continue }
             t = line[i]; if (!fenced[i]) gsub(/<[^>]*>/, "", t)
             # In a fence every line is code that shows: "# comment" is no heading, "[x]:" no definition.
-            def = !fenced[i] && line[i] ~ /^ ? ? ?\[[^]]+\]:/
+            def = !fenced[i] && line[i] ~ /^ ? ? ?\[([^]\\]|\\.)+\]:/
             ttl = title && !fenced[i] && line[i] ~ /^[ \t]*("[^"]*"|\x27[^\x27]*\x27|\([^)]*\))[ \t]*$/
             if (title && !ttl && !fenced[i] && match(line[i], /^[ \t]*["\x27(]/)) {
                 c = substr(line[i], RLENGTH, 1); c = c == "(" ? ")" : c
