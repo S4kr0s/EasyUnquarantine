@@ -18,4 +18,4 @@ First public release: free and open source under GPL-3.0. The AppleScript drople
 
 ### Changed
 - Needs macOS 15 or later on Apple Silicon.
-- New bundle identifier `de.sakros.EasyUnquarantine`. The first launch replaces the old AppleScript Quick Action and offers to move the old `Unquarantine.app` to the Trash. macOS asks once more for notifications.
+- New bundle identifier `de.sakros.EasyUnquarantine`. The first launch replaces the old AppleScript Quick Action and offers to move the old `Unquarantine.app` to the Trash. Nothing else carries over, and nothing needs to: the old droplet kept no preferences and had no login item. macOS asks once more for notifications, and the administrator prompt still appears each time it is needed (the password is never stored).
