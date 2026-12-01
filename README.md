@@ -1,103 +1,145 @@
-![EasyUnquarantine banner](docs/images/banner.jpg)
+![EasyUnquarantine](docs/images/banner.jpg)
 
 # EasyUnquarantine
 
-Remove macOS's quarantine flag from downloaded apps and files without opening Terminal.
+Remove the macOS quarantine flag from downloaded apps and files without opening Terminal.
 
-When you download an app outside the Mac App Store, macOS attaches a `com.apple.quarantine` extended attribute so Gatekeeper checks it on first launch. For unsigned open-source tools or apps from developers you already trust, that usually means opening Terminal and typing `xattr -dr com.apple.quarantine ...`. EasyUnquarantine turns that into a drag-and-drop or a right-click in Finder.
+When you download an app outside the Mac App Store, macOS adds a `com.apple.quarantine` attribute so
+Gatekeeper checks it on first launch. For unsigned open-source tools, or apps from developers you
+already trust, getting past that usually means typing `xattr -dr com.apple.quarantine …` in Terminal.
+EasyUnquarantine turns that into a drag and drop, or a right-click in Finder.
 
-> **Only use this on apps you trust.** Quarantine is how macOS triggers Gatekeeper's security check on downloaded files. Removing it tells macOS to skip that check for those items, so only do it for software from developers or sources you know. EasyUnquarantine warns about this once before the first removal; see [SECURITY.md](SECURITY.md) for how the removal and administrator retry work.
+> **Only use this on apps you trust.** Quarantine is what makes macOS run Gatekeeper's check on a
+> download. Removing it tells macOS to skip that check, so do it only for software from people and
+> places you know. EasyUnquarantine warns about this once, before the first removal. [SECURITY.md](SECURITY.md)
+> explains how the removal and the administrator retry work.
 
-![Three downloaded demo apps in Finder before removing quarantine](docs/images/1-quarantined.jpg)
-*Downloaded apps in Finder before removing the quarantine attribute.*
+![The EasyUnquarantine window with the drop area and a Recent list of three apps marked Removed](docs/images/1-drop.jpg)
 
-## What it does
+## Features
 
-- **Drop to unquarantine:** drop apps, files, or folders onto the EasyUnquarantine window or Dock icon, or click **Choose…** (`⌘O`).
-- **Droplet mode:** when launched only for items (dropped on the app icon or triggered from Finder), it removes quarantine, reports the result, and quits.
-- **Finder Quick Action:** right-click items in Finder → **Quick Actions** → **Remove Quarantine** (offered on first launch; install or remove anytime in Settings).
-- **One admin prompt when needed:** items your account doesn't own (such as apps another user installed in `/Applications`) are retried together with a single macOS administrator prompt.
-- **Clear feedback:** shows a notification with what was removed, or an alert dialog if notifications are off or anything failed, and keeps recent results in the main window.
-- **English and German:** follows your macOS language setting.
+- **Drop to unquarantine**: drop apps, files or folders on the window or the Dock icon, or click
+  **Choose…** (⌘O).
+- **Droplet mode**: opened only to handle items (dropped on the app icon, or from Finder), it removes
+  the flag, reports the result and quits.
+- **Finder Quick Action**: select items in Finder, right-click, **Quick Actions → Remove Quarantine**.
+  Offered on first launch; install or remove it any time in Settings.
+- **One admin prompt when needed**: items your account can't change (for example an app another user
+  put in `/Applications`) are retried together, with one administrator prompt.
+- **Clear results**: a notification says what was removed, or an alert when notifications are off or
+  something failed. The window keeps a Recent list (Removed, Not quarantined, Needs an administrator,
+  Cancelled, Failed).
 
-![Dropping apps onto EasyUnquarantine with the result notification](docs/images/3-drop.jpg)
-*Drop one or more apps, files, or folders onto the app icon (or open the window and drop them there).*
+![The one-time warning "Only remove quarantine from apps you trust" with Continue and Cancel](docs/images/2-warning.jpg)
+*Before the first removal, EasyUnquarantine asks once whether you trust what you dropped.*
 
-![Downloads folder in list view after running the Remove Quarantine Quick Action](docs/images/2-removed.jpg)
-*Or run **Quick Actions → Remove Quarantine** directly from Finder's context menu.*
+![EasyUnquarantine Settings with the Finder Quick Action tile and the Updates section](docs/images/3-settings.jpg)
+*Settings: install, remove or replace the Finder Quick Action, and updates.*
 
 ## Download & install
 
-1. Download `EasyUnquarantine-1.0.0.zip` from the [latest release](https://github.com/S4kr0s/EasyUnquarantine/releases/latest).
-2. Unzip it and drag **EasyUnquarantine.app** into `/Applications`.
-3. Open **EasyUnquarantine**. The app is signed with an Apple Developer ID and notarized by Apple, so it opens without Gatekeeper warnings.
+1. Download `EasyUnquarantine-<version>.zip` from the [latest release](https://github.com/S4kr0s/EasyUnquarantine/releases/latest).
+2. Unzip it, move **EasyUnquarantine.app** to `/Applications` and open it. It is signed with an Apple
+   Developer ID and notarized, so macOS opens it without warnings.
+3. **First launch:**
+   - EasyUnquarantine asks **"Add Remove Quarantine to Finder?"**. **Install** adds the Quick Action
+     to `~/Library/Services`; **Not Now** skips it (Settings has the button later).
+   - If you used the older AppleScript `Unquarantine.app`, its Quick Action is replaced automatically,
+     and EasyUnquarantine offers to move the old app to the Trash.
+   - The first time a result is reported, macOS asks whether EasyUnquarantine may send
+     **notifications**. If you say no, it shows an alert instead.
+   - macOS asks for an **administrator password** only when an item isn't writable by your account.
+     macOS handles the password; EasyUnquarantine never sees or stores it.
 
-On first launch, EasyUnquarantine offers to install the **Remove Quarantine** Quick Action for Finder. You can install or remove it later in **EasyUnquarantine → Settings…** (`⌘,`).
+### Requirements
 
-### Permissions
+- macOS 15 Sequoia or later, Apple Silicon
+- English and German
 
-- **Notifications (optional):** macOS asks once so EasyUnquarantine can display a result banner after clearing quarantine. If you turn notifications off, EasyUnquarantine shows an alert dialog instead.
-- **Administrator password (only when needed):** macOS prompts for an administrator password only if you try to unquarantine items your account cannot modify. The password is handled by macOS and never stored.
+### Updates
 
-### Upgrading from the old AppleScript version
+EasyUnquarantine updates itself with [Sparkle](https://sparkle-project.org). On the second launch it
+asks once whether to check for updates automatically. **Check for Updates…** is in the
+**EasyUnquarantine** menu; automatic checks can be turned off in **Settings…** (⌘,). Droplet runs never
+check for updates.
 
-If you used the earlier `Unquarantine.app` AppleScript droplet, EasyUnquarantine's first launch replaces its Quick Action automatically and offers to move `/Applications/Unquarantine.app` to the Trash.
+### Uninstall
 
-## Requirements
-
-- macOS 15 (Sequoia) or later
-- Apple Silicon Mac
-
-## Updates
-
-Updates are built in via [Sparkle](https://sparkle-project.org). EasyUnquarantine checks GitHub Releases automatically (you can turn automatic checks off in Settings) and includes **EasyUnquarantine → Check for Updates…** in the menu bar. Releases are signed and verified with an EdDSA key.
-
-## FAQ
-
-**I don't see "Remove Quarantine" in Finder's Quick Actions menu.**
-Open EasyUnquarantine, open **Settings…** (`⌘,`), and click **Install** under *Finder Quick Action*. If another workflow with the same name already exists in `~/Library/Services`, EasyUnquarantine leaves it alone until you click **Replace** in Settings.
-
-**Why did I get an alert dialog instead of a notification?**
-EasyUnquarantine falls back to an alert dialog when notifications are disabled or set to *None* in System Settings, or whenever any item in a batch fails so you don't miss an error.
-
-**Why did it ask for my administrator password?**
-EasyUnquarantine first tries to clear the attribute as your regular user. It only shows one administrator prompt if an item isn't writable by your account (for example, an app installed in `/Applications` by another user). See [SECURITY.md](SECURITY.md) for how the privileged step avoids shell injection and symlink tricks.
-
-**Does it follow symbolic links inside folders?**
-No. When you drop a folder or app bundle, EasyUnquarantine clears `com.apple.quarantine` on files, folders, and symlinks inside it without following symlinks to targets outside the folder.
-
-## Building from source
-
-Requires macOS 15 or later on Apple Silicon and Swift 6 (Xcode).
-
-```zsh
-./build.sh            # builds build/EasyUnquarantine.app
-./build.sh --install  # replaces /Applications/EasyUnquarantine.app and opens it
-```
-
-Run the test suite:
-
-```zsh
-swift test
-./Tests/BuildScriptTests.sh
-```
-
-Repository layout:
-
-- `Sources/UnquarantineCore` — removal, admin retry, summaries, and Quick Action management (unit-tested)
-- `Sources/EasyUnquarantine` — the AppKit/SwiftUI app (built on [EasyKit](https://github.com/S4kr0s/EasyKit))
-- `Resources/` — English and German localizations and the Quick Action workflow template
-- `build.sh` — builds, signs, and optionally installs or packages the app
+Remove the Quick Action in **Settings…** first (or delete `~/Library/Services/Remove Quarantine.workflow`),
+then move the app to the Trash.
 
 ## Privacy
 
-No telemetry, no accounts, no analytics. The only network traffic is the Sparkle update check, which reads `appcast.xml` from `github.com` and downloads updates from GitHub's release asset hosts (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`); you can disable automatic checks in Settings. Links in the About window open in your browser only when you click them.
+EasyUnquarantine has no accounts, analytics or telemetry. It only changes the `com.apple.quarantine`
+attribute on the items you give it.
 
-## Credits, support & license
+It contacts only these servers:
 
-Made by Sakros — [sakros.de](https://sakros.de).
+| Server | When | Why |
+| --- | --- | --- |
+| `github.com` | Update check (can be turned off) | Reads `appcast.xml` from the latest release |
+| `release-assets.githubusercontent.com` | When you install an update | Downloads the update |
 
-Built with [EasyKit](https://github.com/S4kr0s/EasyKit) and [Sparkle](https://sparkle-project.org); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses.
+Update checks send no system profile or identifier. Builds from source have no update feed and make
+no network connections. Links in the About window open in your browser only when you click them.
+
+## FAQ
+
+### "Remove Quarantine" isn't in Finder's Quick Actions menu.
+
+Open **Settings…** (⌘,) and click **Install** under *Finder Quick Action*. If another workflow with the
+same name is already in `~/Library/Services`, EasyUnquarantine leaves it alone until you click
+**Replace**.
+
+### Why did I get an alert instead of a notification?
+
+EasyUnquarantine shows an alert when notifications are off for it, and whenever an item in a batch
+failed, so you don't miss an error.
+
+### Why did it ask for my administrator password?
+
+It first tries as your normal user. It asks once, for all of them together, only when items aren't
+writable by your account. [SECURITY.md](SECURITY.md) explains how the privileged step avoids shell
+injection and symlink tricks.
+
+### Does it follow symbolic links inside folders?
+
+No. For a dropped folder or app, it clears the attribute on the files, folders and links inside it,
+without following links to anything outside.
+
+## Build from source
+
+You need Xcode 26 or later (Swift 6).
+
+```sh
+swift build                    # development build
+swift test                     # unit tests
+./build.sh                     # builds build/EasyUnquarantine.app
+./build.sh --install           # replaces /Applications/EasyUnquarantine.app and opens it
+./build.sh --release           # Developer ID build: notarized zip and appcast.xml
+Tests/BuildScriptTests.sh      # build script tests
+Tests/ReleaseScriptTests.sh    # release script tests
+```
+
+The comment at the top of `build.sh` lists the environment variables for release builds. Without
+notary credentials, `--release` signs, warns and stops before the zip.
+
+- `Sources/UnquarantineCore`: removal, admin retry, summaries and Quick Action management (unit-tested)
+- `Sources/EasyUnquarantine`: the AppKit/SwiftUI app
+- `Resources/`: English and German text and the Quick Action template
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Open an
+[issue](https://github.com/S4kr0s/EasyUnquarantine/issues) or read [CONTRIBUTING.md](CONTRIBUTING.md)
+first (it has rules for the admin script and UI text). For security issues see [SECURITY.md](SECURITY.md).
+Reviews of the privileged removal step are especially welcome.
+
+## Credits & license
+
+Made by **Sakros** ([sakros.de](https://sakros.de)).
+Built with [EasyKit](https://github.com/S4kr0s/EasyKit) and [Sparkle](https://sparkle-project.org); see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <!-- Support: add GitHub Sponsors and Ko-fi links here once they exist. -->
 
@@ -105,4 +147,5 @@ Licensed under the [GNU General Public License v3.0](LICENSE).
 
 ---
 
-Part of the **Easy apps** by Sakros: [EasyMove](https://github.com/S4kr0s/EasyMove) · [EasyVolume](https://github.com/S4kr0s/EasyVolume) · [EasyDisplaySwitcher](https://github.com/S4kr0s/EasyDisplaySwitcher) · [EasyVirtualAudio](https://github.com/S4kr0s/EasyVirtualAudio) · [EasyMacDSP](https://github.com/S4kr0s/EasyMacDSP) · [EasyUnquarantine](https://github.com/S4kr0s/EasyUnquarantine) · [EasyLauncher](https://github.com/S4kr0s/EasyLauncher) · [EasyKit](https://github.com/S4kr0s/EasyKit)
+Part of the **Easy apps** by Sakros:
+[EasyMove](https://github.com/S4kr0s/EasyMove) · [EasyVolume](https://github.com/S4kr0s/EasyVolume) · [EasyDisplaySwitcher](https://github.com/S4kr0s/EasyDisplaySwitcher) · [EasyVirtualAudio](https://github.com/S4kr0s/EasyVirtualAudio) · [EasyMacDSP](https://github.com/S4kr0s/EasyMacDSP) · [EasyUnquarantine](https://github.com/S4kr0s/EasyUnquarantine) · [EasyLauncher](https://github.com/S4kr0s/EasyLauncher) · [EasyKit](https://github.com/S4kr0s/EasyKit)
