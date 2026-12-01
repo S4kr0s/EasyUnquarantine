@@ -83,16 +83,26 @@ awk -v head="## [$VERSION]" '
     found { keep() }
     END {
         # dest: the line before was "[x]:" with its URL on this line. title: the line before ended a link
-        # definition ([x]: url, or its URL line), so a line that is only "…", '…' or (…) is its title.
-        for (i = 1; i <= n; i++) if (line[i] ~ /[^[:space:]]/) {
-            if (!first) first = i; last = i; t = line[i]; if (!fenced[i]) gsub(/<[^>]*>/, "", t)
+        # definition ([x]: url, or its URL line), so "…", '…' or (…) starting here is its title, which may
+        # run over several lines (open: its closing character) but not past a blank line: an unclosed
+        # "title" is a paragraph, so notes.
+        for (i = 1; i <= n; i++) {
+            if (line[i] !~ /[^[:space:]]/) { if (open != "") shown = 1; open = ""; title = dest = 0; continue }
+            if (!first) first = i; last = i
+            if (open != "") { if (index(line[i], open)) open = ""; title = dest = 0; continue }
+            t = line[i]; if (!fenced[i]) gsub(/<[^>]*>/, "", t)
             # In a fence every line is code that shows: "# comment" is no heading, "[x]:" no definition.
             def = !fenced[i] && line[i] ~ /^ ? ? ?\[[^]]+\]:/
             ttl = title && !fenced[i] && line[i] ~ /^[ \t]*("[^"]*"|\x27[^\x27]*\x27|\([^)]*\))[ \t]*$/
+            if (title && !ttl && !fenced[i] && match(line[i], /^[ \t]*["\x27(]/)) {
+                c = substr(line[i], RLENGTH, 1); c = c == "(" ? ")" : c
+                if (!index(substr(line[i], RLENGTH + 1), c)) { open = c; title = dest = 0; continue }
+            }
             if (!hid[i] && (fenced[i] || line[i] !~ /^ ? ? ?#+([ \t]|$)/) && !def && !dest && !ttl && t ~ /[^[:space:][:punct:]]/) shown = 1
             title = (def && line[i] !~ /\]:[ \t]*$/) || dest
             dest = def && line[i] ~ /\]:[ \t]*$/
         }
+        if (open != "") shown = 1
         for (i = first; shown && i <= last; i++) print line[i]
     }
 ' CHANGELOG.md
