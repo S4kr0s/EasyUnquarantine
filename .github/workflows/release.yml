@@ -28,7 +28,7 @@ jobs:
   # A tag that doesn't match VERSION (or has no notes) fails here, before it can queue for the release
   # job and displace a valid release waiting there.
   preflight:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,7 +59,7 @@ jobs:
     concurrency:
       group: release
       cancel-in-progress: false
-    runs-on: macos-15
+    runs-on: macos-26
     environment: release
     permissions:
       contents: write

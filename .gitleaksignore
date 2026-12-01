@@ -1,0 +1,3 @@
+# Fake Sparkle public key fixture (a reversed alphabet) in older commits of the release script test; not a secret.
+b353c6fc626026b8e25f1023a8496299a1e94485:Tests/ReleaseScriptTests.sh:generic-api-key:245
+efd14f8a1062fcce8150dde431eec83158f74009:Tests/ReleaseScriptTests.sh:generic-api-key:261

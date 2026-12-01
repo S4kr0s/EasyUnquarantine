@@ -258,7 +258,7 @@ check "message" contains "$OUTPUT" "Sparkle public key"
 
 TEST="public key from sparkle_public_key"
 new_checkout keyfile
-FILEKEY=zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONML+/=
+FILEKEY=zyxwvutsrqponmlkjihgfedcbaZYXWVUTSRQPONML+/= # gitleaks:allow (fake fixture: a reversed alphabet)
 echo "$FILEKEY" > "$CHECKOUT/sparkle_public_key"
 ARGS="--release" run CODESIGN_IDENTITIES="$ONE_ID" BUILD_NUMBER=1
 check "untracked key file refused" test $STATUS -ne 0
