@@ -806,6 +806,13 @@ run scripts/release-notes.sh 2.3.4
 check "notes: a section with only an empty fence has no notes" test -z "$OUTPUT"
 run scripts/release-check.sh v2.3.4
 check "check: refuses a section with only an empty fence" contains "$OUTPUT" "no notes for 2.3.4"
+for rule in '---' '***' '- - -' '* * *\n___'; do
+    print -r -- "# Changelog"$'\n\n'"## [2.3.4]"$'\n'"${(g::)rule}"$'\n\n'"## [2.3.3]"$'\n'"- Old." > "$CHECKOUT/CHANGELOG.md"
+    run scripts/release-notes.sh 2.3.4
+    check "notes: a section with only a rule ($rule) has no notes" test -z "$OUTPUT"
+    run scripts/release-check.sh v2.3.4
+    check "check: refuses a section with only a rule ($rule)" contains "$OUTPUT" "no notes for 2.3.4"
+done
 print -r -- $'# Changelog\n\n## [2.3.4]\n~~~\nmake\n~~~\n\n## [2.3.3]\n- Old.' > "$CHECKOUT/CHANGELOG.md"
 run scripts/release-notes.sh 2.3.4
 check "notes: a fence with code in it is notes" test "$OUTPUT" = $'~~~\nmake\n~~~'
