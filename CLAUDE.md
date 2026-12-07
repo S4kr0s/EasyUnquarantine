@@ -6,7 +6,7 @@ or chosen items, retries items the user doesn't own with one admin prompt, and i
 - `Sources/UnquarantineCore`: everything testable, no UI (removal, the root script in `AdminRemoval`, summary
   text, first-run warning, notification policy, Quick Action install and legacy cleanup).
 - `Sources/EasyUnquarantine`: AppKit/SwiftUI app. Launched only with files (Dock drop, Quick Action) it is a
-  droplet: process, report, quit.
+  droplet: process, show the result, and quit only once it is visible.
 - `Resources/`: `en.lproj`/`de.lproj` strings (English text is the key) and the Quick Action template. build.sh
   copies them into the bundle; there is no `Bundle.module`.
 
@@ -27,6 +27,15 @@ or chosen items, retries items the user doesn't own with one admin prompt, and i
   environment and publishes the zip and `appcast.xml`. Only Philipp pushes tags.
 - Language checks: `build/EasyUnquarantine.app/Contents/MacOS/EasyUnquarantine -AppleLanguages "(de)"`.
 - Contribution rules (admin script, UI strings): CONTRIBUTING.md.
+
+## Plans and reviews
+- A plan covers only what an acceptance criterion needs. Send extra features to `tix suggest`.
+- Each user-visible behaviour needs a check for its negative path (cancel, disabled setting, first launch) and one for each locale (en, de).
+- Check droplet runs (Dock drop, Quick Action) as well as window launches: the result is visible before quit, and the reopen and update controls work in both launch modes.
+- Shell tests: stubs record each argument separately (no joining), and at least one test runs the real command. A flag split into two arguments must make a test fail.
+- File replacement and GitHub publish steps: use one atomic primitive (rename, create-if-absent). Otherwise, state the remaining race as a known limit in the plan before the first review.
+- Checks only Philipp can run (admin prompt, notifications, Finder Quick Action) go in the PR's manual checklist. Record a result only if you observed it; mark everything else "not run".
+- If three review rounds each find new edge cases in the same area, stop. Merge or defer, list the known limits in the PR, and do not ask for another grant.
 
 ## Tickets (tix)
 Work is tracked in tix. Your ticket id is in your prompt.
