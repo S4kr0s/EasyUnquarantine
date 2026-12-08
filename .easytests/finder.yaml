@@ -1,0 +1,11 @@
+# trigger off: manual checklist, needs a standard-user account and disposable files
+id: easyunquarantine.finder
+name: Finder consent on disposable files
+kind: manual
+targets: [mac]
+setup: []
+manual:
+  - key: finder
+    instruction: As a standard user, drop disposable items with mixed permissions in Finder and cancel the elevation prompt. Compare attributes before and after against the per-item report.
+    expect: Every report entry matches its file. Cancelling leaves protected items unchanged.
+budget: {tests: 20m}

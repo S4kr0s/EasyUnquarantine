@@ -1,0 +1,10 @@
+# trigger off until the Mac mini is free for triggered runs (decision 2 in the status report)
+# One flow verdict: build.sh --release and scripts/ against stubbed Apple, gh and Sparkle tools.
+id: easyunquarantine.release
+name: ReleaseScriptTests
+kind: e2e
+targets: [mac]
+setup: []
+runner: {adapter: generic, cwd: ., command: Tests/ReleaseScriptTests.sh}
+shard: none
+budget: {tests: 45m}
