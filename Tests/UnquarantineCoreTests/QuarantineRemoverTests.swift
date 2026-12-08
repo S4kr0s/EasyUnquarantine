@@ -285,15 +285,26 @@ final class QuarantineRemoverTests: FixtureTestCase {
         XCTAssertEqual(QuarantineRemover.remove(chosen), .notQuarantined, "readable, no attribute")
         chmod(chosen, 0)
         defer { chmod(chosen, 0o755) }
-        try XCTSkipIf(getxattr(socketPath, quarantineAttribute, nil, 0, 0, XATTR_NOFOLLOW) < 0 && errno == ENOATTR,
-                      "this file system lets the owner read attributes of a mode-0 socket")
+        // The case needs a socket whose attributes the owner can't read. If they can be read here (another file
+        // system, or running as root), the test can't prove anything: that is a failure, not a skip.
+        let readable = getxattr(socketPath, quarantineAttribute, nil, 0, 0, XATTR_NOFOLLOW)
+        let readError = errno
+        guard !(readable < 0 && readError == ENOATTR) else {
+            XCTFail("precondition: the owner (uid \(geteuid())) can read the attributes of a mode-0 socket here "
+                    + "(getxattr: \(readable), errno \(readError)), so an unreadable socket can't be made")
+            return
+        }
         XCTAssertEqual(QuarantineRemover.remove(chosen), .failed(EACCES))
     }
 
     /// A Unix socket bound at `path`, which must fit `sun_path` (bind would cut a longer one short).
     func boundSocket(_ path: String) throws -> Int32 {
         var address = sockaddr_un()
-        try XCTSkipIf(path.utf8.count >= MemoryLayout.size(ofValue: address.sun_path), "socket path too long")
+        // A path that doesn't fit is a mistake in the test, never a reason to skip it.
+        guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else {
+            XCTFail("socket path too long for sun_path (\(path.utf8.count) bytes): \(path)")
+            throw SocketPathTooLong()
+        }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         address.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &address.sun_path) { raw in
@@ -308,3 +319,5 @@ final class QuarantineRemoverTests: FixtureTestCase {
         return fd
     }
 }
+
+private struct SocketPathTooLong: Error {}
