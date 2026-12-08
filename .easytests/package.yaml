@@ -8,4 +8,4 @@ setup: []
 # XCTest only (the package has no Swift Testing cases); one worker, so tests never share global services at once.
 runner: {adapter: generic, cwd: ., command: swift test --disable-swift-testing --parallel --num-workers 1 --xunit-output easytests.xml, junit: easytests.xml}
 shard: none
-budget: {tests: 20m}
+budget: {tests: 20m, test: 2m} # testThousandLongPaths runs the admin script over 1000 long paths (36-62 s on the shared Mac mini)
