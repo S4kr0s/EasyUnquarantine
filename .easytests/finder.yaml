@@ -1,4 +1,4 @@
-# trigger off: manual checklist, needs a standard-user account and disposable files
+# trigger off until green: not run, manual checklist (needs a standard-user account and disposable files)
 id: easyunquarantine.finder
 name: Finder consent on disposable files
 kind: manual

@@ -15,9 +15,10 @@ import XCTest
         return SettingsView(model: QuickActionModel(quickAction: action), updater: updater)
     }
 
-    /// Which of the views the test looks for `body` places, found by walking its value. SwiftUI builds neither AppKit buttons
-    /// nor an accessibility tree for a view hosted in a test (a probe for both saw nothing on the Mac mini, run
-    /// #329), so the test looks for EasyKit's `UpdateSettings` itself, which owns the checkbox and the button.
+    /// Which of the views the test looks for `body` places, found by walking its value. A probe for AppKit buttons
+    /// and accessibility elements in the hosted view (an offscreen window, never shown) saw none on the Mac mini,
+    /// not even Install (run #329), so the test looks for EasyKit's `UpdateSettings` itself, which owns the
+    /// checkbox and the button.
     private func placed(updater: AppUpdater?) -> [String] {
         var found: [String] = []
         func walk(_ value: Any, depth: Int) {
