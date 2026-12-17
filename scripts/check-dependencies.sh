@@ -1,10 +1,10 @@
-#!/bin/zsh
+#!/usr/bin/env zsh
 # Fails unless every repository Package.resolved pins can be fetched anonymously at its pinned revision.
 set -euo pipefail
 cd "${0:A:h:h}"
 GIT=${GIT:-git}
 [[ -f Package.resolved ]] || { print -u2 "check-dependencies: Package.resolved is missing"; exit 1; }
-urls=(${(f)"$(plutil -extract pins json -o - Package.resolved | python3 -c 'import json, sys; [print(p["location"], p["state"]["revision"]) for p in json.load(sys.stdin)]')"})
+urls=(${(f)"$(python3 -c 'import json; [print(p["location"], p["state"]["revision"]) for p in json.load(open("Package.resolved")).get("pins", [])]')"})
 (( ${#urls} )) || { print -u2 "check-dependencies: Package.resolved pins nothing"; exit 1; }
 failed=0 n=0 SCRATCH=$(mktemp -d); trap 'rm -rf "$SCRATCH"' EXIT
 for pin in $urls; do

@@ -28,7 +28,7 @@ jobs:
   # A tag that doesn't match VERSION (or has no notes) fails here, before it can queue for the release
   # job and displace a valid release waiting there.
   preflight:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
