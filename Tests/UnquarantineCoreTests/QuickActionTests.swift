@@ -459,4 +459,37 @@ final class QuickActionTests: FixtureTestCase {
         try cleanup.moveLegacyAppToTrash(offered: cleanup.legacyAppIdentity)
         XCTAssertFalse(FileManager.default.fileExists(atPath: app.path), "trashed")
     }
+
+    func testStateCachesPlistReadsAndInvalidatesOnChange() throws {
+        try quickAction.install()
+        QuickAction.invalidateCache()
+        let before = QuickAction.plistReadCount
+        XCTAssertEqual(quickAction.state, .installed)
+        let firstCallReads = QuickAction.plistReadCount - before
+        XCTAssertLessThanOrEqual(firstCallReads, 4, "at most 1 wflow + 1 Info.plist for installed and template")
+
+        // Repeated checks do zero plist reads from disk.
+        let cachedStart = QuickAction.plistReadCount
+        for _ in 0..<50 { XCTAssertEqual(quickAction.state, .installed) }
+        XCTAssertEqual(QuickAction.plistReadCount, cachedStart, "cached state performs zero disk plist reads")
+
+        // Modifying document.wflow invalidates the cache immediately.
+        let wflow = quickAction.installedURL.appendingPathComponent("Contents/document.wflow")
+        try Data("not a plist".utf8).write(to: wflow)
+        XCTAssertEqual(quickAction.state, .other)
+    }
+
+    func testMalformedPlistsNeverCrash() throws {
+        let contents = quickAction.installedURL.appendingPathComponent("Contents", isDirectory: true)
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        // Corrupt bytes in both plists
+        try Data([0x00, 0xFF, 0xFE, 0x01]).write(to: contents.appendingPathComponent("document.wflow"))
+        try Data("<<<broken>>>".utf8).write(to: contents.appendingPathComponent("Info.plist"))
+        XCTAssertEqual(quickAction.state, .other)
+        // Valid plist with wrong root type (array instead of dict)
+        let arrayPlist = try PropertyListSerialization.data(fromPropertyList: ["not", "a", "dict"], format: .xml, options: 0)
+        try arrayPlist.write(to: contents.appendingPathComponent("document.wflow"))
+        try arrayPlist.write(to: contents.appendingPathComponent("Info.plist"))
+        XCTAssertEqual(quickAction.state, .other)
+    }
 }

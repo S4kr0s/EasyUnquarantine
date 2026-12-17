@@ -69,4 +69,18 @@ final class OpenCollectorTests: XCTestCase {
         wait(for: [done], timeout: 2)
         queue.sync { XCTAssertEqual(flushed, [expected, nil]) }
     }
+
+    func testLargeBatchDeduplicationIsLinear() {
+        var flushed: [URL] = []
+        var trigger: (() -> Void)?
+        let collector = OpenCollector(schedule: { trigger = $0 }) { urls, _ in flushed = urls }
+        let start = ContinuousClock.now
+        let urls = (0..<5_000).map { url("item-\($0 % 2_500)") }
+        collector.add(urls)
+        trigger?()
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+        XCTAssertEqual(flushed.count, 2_500)
+        XCTAssertEqual(flushed.first, url("item-0"))
+        XCTAssertEqual(flushed.last, url("item-2499"))
+    }
 }

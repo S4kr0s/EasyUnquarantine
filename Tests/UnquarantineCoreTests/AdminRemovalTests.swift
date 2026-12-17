@@ -203,7 +203,7 @@ final class AdminRemovalTests: FixtureTestCase {
         #!/bin/sh
         n=$(/bin/cat '\(counter.path)' 2>/dev/null || echo 0)
         echo $((n + 1)) > '\(counter.path)'
-        [ "$n" -lt 2 ] && exec /usr/bin/find "$@"
+        if [ "$n" -eq 0 ]; then /usr/bin/find "$@"; exit 1; fi
         exit 1
         """.write(to: stub, atomically: true, encoding: .utf8)
         chmod(stub, 0o755)
@@ -226,5 +226,44 @@ final class AdminRemovalTests: FixtureTestCase {
         let printed = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         XCTAssertEqual(AdminRemoval.identity(of: target), printed)
+    }
+
+    func testSinglePassFindOnQuarantinedAndCleanFolders() throws {
+        let counter = root.appendingPathComponent("find-count")
+        let stub = root.appendingPathComponent("find-counter")
+        try """
+        #!/bin/sh
+        n=$(/bin/cat '\(counter.path)' 2>/dev/null || echo 0)
+        echo $((n + 1)) > '\(counter.path)'
+        exec /usr/bin/find "$@"
+        """.write(to: stub, atomically: true, encoding: .utf8)
+        chmod(stub, 0o755)
+
+        let dirty = try folder("dirty-bundle")
+        for i in 0..<20 { try file("f\(i)", in: dirty) }
+        let clean = try folder("clean-bundle", quarantined: false)
+        for i in 0..<20 { try file("c\(i)", in: clean, quarantined: false) }
+
+        var admin = unprivileged
+        admin.tools.find = stub.path
+        XCTAssertEqual(run([dirty, clean], admin: admin), [.removed, .notQuarantined])
+        XCTAssertFalse(isQuarantined(dirty))
+        XCTAssertFalse(isQuarantined(dirty.appendingPathComponent("f19")))
+        let invocations = Int(try String(contentsOf: counter, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+        XCTAssertEqual(invocations, 2, "exactly 1 find walk per item (2 items -> 2 walks, down from 8)")
+    }
+
+    func testMismatchedCountsAndUnsafeToolPathsFailClosedWithoutTrapping() throws {
+        let a = try file("a"), b = try file("b")
+        XCTAssertEqual(unprivileged.run([a, b], identities: [AdminRemoval.identity(of: a)]) { _ in
+            XCTFail("should not run"); return .success("")
+        }, [.failed(EINVAL), .failed(EINVAL)])
+
+        var unsafe = unprivileged
+        unsafe.tools.find = "/usr/bin/find; touch /tmp/bad"
+        let rejected = unsafe.shellScript(requestPath: "/tmp/req", sha256: String(repeating: "a", count: 64), size: 10)
+        XCTAssertEqual(rejected, "echo reject\necho end\nexit 0")
+        XCTAssertEqual(unprivileged.shellScript(requestPath: "/tmp/req", sha256: "not-hex", size: 10), "echo reject\necho end\nexit 0")
+        XCTAssertEqual(unprivileged.shellScript(requestPath: "/tmp/req", sha256: String(repeating: "a", count: 64), size: 0), "echo reject\necho end\nexit 0")
     }
 }

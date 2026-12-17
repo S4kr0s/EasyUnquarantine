@@ -3,74 +3,50 @@ import EasyKit
 import EasyUpdater
 import UnquarantineCore
 
-/// Two ways in. Launched only to open items (a drop on the Finder or Dock icon, the Quick Action, `open`),
-/// the app is a droplet: it removes quarantine, reports and quits. Opened normally, it shows its window
-/// and stays open; items dropped while it runs are added to the window.
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel()
-    private lazy var removal = RemovalController(model: model)
-    private lazy var mainWindow = MainWindowController(model: model, choose: { [unowned self] in choose() },
-                                                       drop: { [unowned self] in process($0) })
-    private lazy var settingsWindow = SettingsWindowController(quickAction: quickAction, updater: { [unowned self] in updater })
-    /// Droplet or normal launch, and Sparkle, started only once the user is using the app (see `AppLaunch`).
-    /// Without SUFeedURL and SUPublicEDKey (development builds) Sparkle stays off and its controls are disabled.
-    let launch = AppLaunch { AppUpdater() }
+    private static let repoURL = URL(string: "https://github.com/S4kr0s/EasyUnquarantine")!
+    let model = AppModel(), launch = AppLaunch { AppUpdater() }
     var updater: AppUpdater? { launch.updater }
-
-    var quickAction: QuickAction {
-        let template = Bundle.main.resourceURL!.appendingPathComponent(QuickAction.workflowName, isDirectory: true)
-        return QuickAction(template: template)
-    }
+    private lazy var removal = RemovalController(model: model)
+    private lazy var mainWindow = MainWindowController(model: model, choose: { [weak self] in self?.choose() }, drop: { [weak self] in self?.process($0) })
+    private lazy var settingsWindow = SettingsWindowController(quickAction: quickAction, updater: { [weak self] in self?.updater })
+    private lazy var collector = OpenCollector { [weak self] urls, ids in self?.process(urls, identities: ids) }
+    lazy var quickAction = QuickAction(template: (Bundle.main.resourceURL ?? Bundle.main.bundleURL).appendingPathComponent(QuickAction.workflowName, isDirectory: true))
 
     var about: AboutInfo {
-        AboutInfo(license: "GPL-3.0", repository: URL(string: "https://github.com/S4kr0s/EasyUnquarantine")!,
-                  diagnosticsFields: { [unowned self] in
-                      [DiagnosticsField("Quick Action", "\(quickAction.state)")]
-                  })
+        AboutInfo(license: "GPL-3.0", repository: Self.repoURL, diagnosticsFields: { [weak self] in
+            [DiagnosticsField("Quick Action", "\(self?.quickAction.state ?? .notInstalled)")]
+        })
     }
 
-    // Items that arrive before launch finishes are what the app was launched for.
     func application(_ application: NSApplication, open urls: [URL]) {
-        // Only files: a web URL's path must never name a local item.
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }
-        launch.filesOpened()
-        open(files)
+        launch.filesOpened(); collector.add(files)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Decided before any alert: an item opened while one is up must not turn a normal launch into a droplet.
-        let interactive = launch.launchFinished()
-        // The AppleScript version's Quick Action removed quarantine without any warning: replace it right away.
-        let legacy = LegacyCleanup(quickAction: quickAction)
-        do { try legacy.replaceLegacyQuickAction() } catch {
-            Diagnostics.logger.error("Replacing the old Quick Action failed: \(error.localizedDescription, privacy: .public)")
-            // Finder still runs the old one, which removes quarantine without the warning: say so.
-            let alert = NSAlert(error: error)
-            alert.messageText = String(localized: "Couldn't replace the old Quick Action")
-            alert.informativeText = String(localized: "Finder's Remove Quarantine still runs the old version, which removes quarantine without a warning. Replace it in Settings.")
-            alert.runModal()
+        guard launch.launchFinished() else { return }
+        showMainWindow()
+        let action = quickAction
+        Task { @MainActor [weak self] in
+            let err: Error? = await Task.detached(priority: .utility) {
+                do { _ = try LegacyCleanup(quickAction: action).replaceLegacyQuickAction(); return nil } catch { return error }
+            }.value
+            guard let self else { return }
+            if let err {
+                Diagnostics.logger.error("Replacing the old Quick Action failed: \(err.localizedDescription, privacy: .public)")
+                let a = NSAlert(error: err)
+                a.messageText = String(localized: "Couldn't replace the old Quick Action")
+                a.informativeText = String(localized: "Finder's Remove Quarantine still runs the old version, which removes quarantine without a warning. Replace it in Settings.")
+                a.runModal()
+            }
+            firstLaunchOffers(LegacyCleanup(quickAction: action))
         }
-        guard interactive else { return }
-        showMainWindow()
-        DispatchQueue.main.async { [self] in firstLaunchOffers(legacy) }
     }
 
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showMainWindow()
-        return true
-    }
-
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showMainWindow(); return true }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-
-    /// One drop can arrive as several open calls; they become one batch (one warning check, one summary).
-    /// Only open requests from outside (Finder, the Dock, the Quick Action) are collected; a window drop or a
-    /// choice in the panel is one batch already and never mixes with them.
-    private lazy var collector: OpenCollector = OpenCollector { [unowned self] urls, identities in process(urls, identities: identities) }
-
-    func open(_ urls: [URL]) {
-        collector.add(urls)
-    }
 
     private func process(_ urls: [URL], identities: [String?]? = nil) {
         removal.enqueue(urls, identities: identities ?? urls.map(AdminRemoval.identity)) { [weak self] in
@@ -80,61 +56,75 @@ import UnquarantineCore
     }
 
     @objc func choose() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.treatsFilePackagesAsDirectories = false
-        panel.resolvesAliases = false
-        panel.prompt = String(localized: "Remove Quarantine")
-        panel.message = String(localized: "Choose the items to remove from quarantine.")
-        NSApp.activate()
-        if panel.runModal() == .OK { process(panel.urls) }
+        let p = NSOpenPanel()
+        p.canChooseFiles = true; p.canChooseDirectories = true; p.allowsMultipleSelection = true
+        p.treatsFilePackagesAsDirectories = false; p.resolvesAliases = false
+        p.prompt = String(localized: "Remove Quarantine")
+        p.message = String(localized: "Choose the items to remove from quarantine.")
+        NSApp.activate(); if p.runModal() == .OK { process(p.urls) }
     }
 
-    @objc func showMainWindow() {
-        launch.userInteracted()
-        mainWindow.show()
+    @objc func showMainWindow() { launch.userInteracted(); mainWindow.show() }
+    @objc func showSettings() { launch.userInteracted(); settingsWindow.show() }
+
+    private func confirm(_ title: String, _ info: String, _ yes: String, _ no: String) -> Bool {
+        let a = NSAlert(); a.messageText = title; a.informativeText = info
+        a.addButton(withTitle: yes); a.addButton(withTitle: no)
+        return a.runModal() == .alertFirstButtonReturn
     }
 
-    @objc func showSettings() {
-        launch.userInteracted()
-        settingsWindow.show()
-    }
-
-    /// Asked once each, on a normal launch: the Quick Action, and the old droplet app's Trash.
     private func firstLaunchOffers(_ legacy: LegacyCleanup) {
         let offer = QuickActionOffer()
         if offer.shouldOffer {
             offer.recordOffered()
-            // Someone else's workflow with this name is only ever replaced from Settings, which says so.
-            if quickAction.state == .notInstalled {
-                let alert = NSAlert()
-                alert.messageText = String(localized: "Add Remove Quarantine to Finder?")
-                alert.informativeText = String(localized: "Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu. You can change this in Settings.")
-                alert.addButton(withTitle: String(localized: "Install"))
-                alert.addButton(withTitle: String(localized: "Not Now"))
-                // Checked again: a workflow added while the question was open is only replaced from Settings.
-                if alert.runModal() == .alertFirstButtonReturn, quickAction.state == .notInstalled { settingsWindow.install() }
-            }
+            if quickAction.state == .notInstalled,
+               confirm(String(localized: "Add Remove Quarantine to Finder?"),
+                       String(localized: "Select items in Finder, then choose Quick Actions > Remove Quarantine from the context menu. You can change this in Settings."),
+                       String(localized: "Install"), String(localized: "Not Now")),
+               quickAction.state == .notInstalled { settingsWindow.install() }
         }
         if legacy.shouldOfferTrash {
-            legacy.recordTrashOffered()
-            let offered = legacy.legacyAppIdentity
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Move the old Unquarantine app to the Trash?")
-            // Only claim the Quick Action was replaced when it was (the replacement can fail, for example on a
-            // Services folder that can't be written).
-            alert.informativeText = LegacyCleanup.trashOfferText(for: quickAction.state)
-            alert.addButton(withTitle: String(localized: "Move to Trash"))
-            alert.addButton(withTitle: String(localized: "Keep"))
-            if alert.runModal() == .alertFirstButtonReturn {
+            legacy.recordTrashOffered(); let offered = legacy.legacyAppIdentity
+            if confirm(String(localized: "Move the old Unquarantine app to the Trash?"),
+                       LegacyCleanup.trashOfferText(for: quickAction.state),
+                       String(localized: "Move to Trash"), String(localized: "Keep")) {
                 do { try legacy.moveLegacyAppToTrash(offered: offered) } catch {
-                    let failure = NSAlert(error: error)
-                    failure.messageText = String(localized: "Couldn't move Unquarantine to the Trash")
-                    failure.runModal()
+                    let a = NSAlert(error: error); a.messageText = String(localized: "Couldn't move Unquarantine to the Trash"); a.runModal()
                 }
             }
         }
+    }
+}
+
+@MainActor enum MainMenu {
+    static func make(delegate: AppDelegate) -> NSMenu {
+        func item(_ t: String, _ a: Selector, _ k: String, _ target: AnyObject? = nil, _ mods: NSEvent.ModifierFlags? = nil) -> NSMenuItem {
+            let m = NSMenuItem(title: t, action: a, keyEquivalent: k); m.target = target
+            if let mods { m.keyEquivalentModifierMask = mods }; return m
+        }
+        func sub(_ title: String, _ items: [NSMenuItem], to main: NSMenu) -> NSMenu {
+            let menu = NSMenu(title: title); items.forEach(menu.addItem)
+            let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); h.submenu = menu; main.addItem(h); return menu
+        }
+        let main = NSMenu(), app = NSMenu()
+        app.addItem(AboutWindow.menuItem { [weak delegate] in
+            delegate?.about ?? AboutInfo(license: "GPL-3.0", repository: URL(string: "https://github.com/S4kr0s/EasyUnquarantine")!)
+        })
+        UpdaterMenu.add(to: app, title: String(localized: "Check for Updates…"), launch: delegate.launch) { $0.makeMenuItem() }
+        [
+            .separator(), item(String(localized: "Settings…"), #selector(AppDelegate.showSettings), ",", delegate), .separator(),
+            item(String(localized: "Hide EasyUnquarantine"), #selector(NSApplication.hide(_:)), "h"),
+            item(String(localized: "Hide Others"), #selector(NSApplication.hideOtherApplications(_:)), "h", nil, [.command, .option]),
+            item(String(localized: "Show All"), #selector(NSApplication.unhideAllApplications(_:)), ""), .separator(),
+            item(String(localized: "Quit EasyUnquarantine"), #selector(NSApplication.terminate(_:)), "q")
+        ].forEach(app.addItem)
+        let appHolder = NSMenuItem(title: "EasyUnquarantine", action: nil, keyEquivalent: ""); appHolder.submenu = app; main.addItem(appHolder)
+        _ = sub(String(localized: "File"), [
+            item(String(localized: "Choose…"), #selector(AppDelegate.choose), "o", delegate),
+            item(String(localized: "Show Window"), #selector(AppDelegate.showMainWindow), "1", delegate), .separator(),
+            item(String(localized: "Close"), #selector(NSWindow.performClose(_:)), "w")
+        ], to: main)
+        NSApp.windowsMenu = sub(String(localized: "Window"), [item(String(localized: "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m")], to: main)
+        return main
     }
 }
