@@ -41,4 +41,13 @@ final class WaitingTests: XCTestCase {
         let finished = await Waiting.finished(within: .seconds(5)) { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(finished)
     }
+
+    func testManyFastCompletionsCancelTimeoutsWithoutDelay() async {
+        let start = ContinuousClock.now
+        for _ in 0..<100 {
+            let ok = await Waiting.finished(within: .seconds(60)) {}
+            XCTAssertTrue(ok)
+        }
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+    }
 }

@@ -7,24 +7,25 @@ final class OpenCollectorTests: XCTestCase {
     private let queue = DispatchQueue(label: "OpenCollectorTests")
     private func url(_ name: String) -> URL { URL(fileURLWithPath: "/x/\(name)") }
 
+    // Driven by hand: no timer, so no wall-clock gaps. Each `add` schedules one wait; a wait that has been
+    // overtaken by a later add does nothing when it ends, only the last one flushes.
     func testSplitRequestIsOneBatch() {
         var batches: [[URL]] = []
-        let done = expectation(description: "flushed")
-        done.assertForOverFulfill = false   // a second flush shows up in the assertion below
-        let collector = OpenCollector(delay: 0.2, queue: queue) { urls, _ in batches.append(urls); done.fulfill() }
-        // Each part arrives within the delay of the previous one, the last after the first part's delay:
-        // every add restarts the wait.
-        queue.sync { collector.add([url("folder")]) }
-        Thread.sleep(forTimeInterval: 0.12)
-        queue.sync { collector.add([url("a"), url("b"), url("folder")]) }
-        Thread.sleep(forTimeInterval: 0.12)
-        queue.sync { collector.add([url("c")]) }
-        wait(for: [done], timeout: 2)
-        Thread.sleep(forTimeInterval: 0.3)   // no second flush
-        queue.sync {
-            XCTAssertEqual(batches, [[url("folder"), url("a"), url("b"), url("c")]])
-            XCTAssertFalse(collector.isCollecting)
-        }
+        var waits: [() -> Void] = []
+        let collector = OpenCollector(schedule: { waits.append($0) }) { urls, _ in batches.append(urls) }
+        collector.add([url("folder")])
+        collector.add([url("a"), url("b"), url("folder")])
+        waits.removeFirst()()   // the first part's wait ends while the second one is still pending
+        XCTAssertTrue(batches.isEmpty)
+        XCTAssertTrue(collector.isCollecting)
+        collector.add([url("c")])
+        waits.removeFirst()()   // the second part's wait ends after the third part arrived
+        XCTAssertTrue(batches.isEmpty)
+        XCTAssertEqual(waits.count, 1)
+        waits.removeFirst()()   // nothing new arrived: flush
+        XCTAssertEqual(batches, [[url("folder"), url("a"), url("b"), url("c")]])
+        XCTAssertFalse(collector.isCollecting)
+        XCTAssertTrue(waits.isEmpty)
     }
 
     func testSeparateRequestsStaySeparate() {
@@ -67,5 +68,19 @@ final class OpenCollectorTests: XCTestCase {
         XCTAssertNil(AdminRemoval.identity(of: item))
         wait(for: [done], timeout: 2)
         queue.sync { XCTAssertEqual(flushed, [expected, nil]) }
+    }
+
+    func testLargeBatchDeduplicationIsLinear() {
+        var flushed: [URL] = []
+        var trigger: (() -> Void)?
+        let collector = OpenCollector(schedule: { trigger = $0 }) { urls, _ in flushed = urls }
+        let start = ContinuousClock.now
+        let urls = (0..<5_000).map { url("item-\($0 % 2_500)") }
+        collector.add(urls)
+        trigger?()
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2))
+        XCTAssertEqual(flushed.count, 2_500)
+        XCTAssertEqual(flushed.first, url("item-0"))
+        XCTAssertEqual(flushed.last, url("item-2499"))
     }
 }
