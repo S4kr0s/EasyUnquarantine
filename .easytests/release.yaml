@@ -1,0 +1,11 @@
+# trigger off until the Mac mini is free for triggered runs (decision 2 in the status report)
+# One flow verdict: build.sh --release and scripts/ against stubbed Apple, gh and Sparkle tools.
+id: easyunquarantine.release
+name: ReleaseScriptTests
+kind: e2e
+targets: [mac]
+# The real-tool cases read EasyKit's embed-sparkle.sh and Sparkle's tools from .build (CI runs swift build first).
+setup: [swift package resolve]
+runner: {adapter: generic, cwd: ., command: Tests/ReleaseScriptTests.sh}
+shard: none
+budget: {tests: 45m, test: 10m} # one flow verdict for ~476 checks (1m07s on the shared Mac mini)
