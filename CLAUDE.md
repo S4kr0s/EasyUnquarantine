@@ -29,14 +29,10 @@ or chosen items, retries items the user doesn't own with one admin prompt, and i
 - Contribution rules (admin script, UI strings): CONTRIBUTING.md.
 
 ## Plans and reviews
-- A plan covers only what an acceptance criterion needs. List extra features as follow-ups in the PR (in a tix run: `tix suggest`).
+- A plan covers only what an acceptance criterion needs. List extra features as follow-ups in the PR.
 - Each user-visible behaviour needs a check for its negative path (cancel, disabled setting, first launch) and one for each locale (en, de).
 - Check droplet runs (Dock drop, Quick Action) as well as window launches: the result is visible before quit, and the reopen and update controls work in both launch modes.
 - Shell tests: stubs record each argument separately (no joining), and at least one test runs the real command. A flag split into two arguments must make a test fail.
 - File replacement and GitHub publish steps: use one atomic primitive (rename, create-if-absent). Otherwise, state the remaining race as a known limit in the plan before the first review.
 - Checks only Philipp can run (admin prompt, notifications, Finder Quick Action) go in the PR's manual checklist. Record a result only if you observed it; mark everything else "not run".
 - If three review rounds each find new edge cases in the same area, stop. Merge or defer, list the known limits in the PR, and do not start another review round.
-
-<!-- tix:agents:begin -->
-tix holds this repo's tickets. Use it only when Philipp mentions tix or a ticket, or in a tix run (`TIX_RUN` or `TIX_BATCH` set, or a folder under `~/Projects/.tix-wt`); otherwise work on a branch with a PR to main. In a tix run, run `tix claim <id>`; it prints your steps. Coordinators: `tix procedure coordinator --project EUNQ`.
-<!-- tix:agents:end -->
